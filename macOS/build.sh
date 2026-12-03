@@ -17,9 +17,12 @@ if [[ -d assets/sounds ]]; then ditto assets/sounds "$app/Resources/Sounds"; fi
 cp "$media"/assets/*.webp "$app/Resources/"
 cp macOS/NSVault.icns "$app/Resources/CartridgeShelf.icns"
 mkdir -p "$app/Resources/Catalog"
-cp catalog/games.json catalog/fan-titles.json catalog/content-bounds.json "$app/Resources/Catalog/"
+cp catalog/release-dates.json catalog/games.json catalog/fan-titles.json catalog/content-bounds.json "$app/Resources/Catalog/"
 ditto "$media/catalog/fan-art" "$app/Resources/Catalog/fan-art"
 ditto "$media/catalog/art" "$app/Resources/Catalog/art"
+if [[ "$media" != . && -d catalog/art ]]; then
+  ditto catalog/art "$app/Resources/Catalog/art"
+fi
 for locale in macOS/*.lproj; do ditto "$locale" "$app/Resources/${locale##*/}"; done
 cp macOS/Info.plist "$app/Info.plist"
 codesign --force --sign - "$bundle"

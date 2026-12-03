@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dest=.build/covers
 mkdir -p "$dest"
-archive="$dest/NSVault-Covers-1.tar"
-checksum=c1aa686806dffee65189332688f61122a15adca89a84ee1f49a6b90bc1079073
+archive="$dest/NSVault-Covers-2.tar"
+checksum=61be07cb5fbdbd9b94408812a138c6dca483916ef9784197e220b04463b44a4e
 if ! echo "$checksum  $archive" | shasum -a 256 -c - >/dev/null 2>&1; then
-  curl --fail --location --retry 2 -o "$archive" https://github.com/GuLu-Mi/NSVault/releases/download/v0.1.0/NSVault-Covers-1.tar
+  curl --fail --location --retry 2 -o "$archive" https://github.com/GuLu-Mi/NSVault/releases/download/v0.2.0/NSVault-Covers-2.tar
 fi
 echo "$checksum  $archive" | shasum -a 256 -c -
 tar -xf "$archive" -C "$dest"

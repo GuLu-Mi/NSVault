@@ -66,7 +66,7 @@ extension Game {
         editions[generation] = CardEdition(
           cover: known?.cover ?? entry.cover,
           format: types.count == 1 ? types.first! : .varies,
-          releases: entry.regions, presentation: entry.presentation ?? [:])
+          releases: entry.regions, presentation: entry.presentation ?? [:], catalogCover: entry.cover)
       }
       let names = title.titles ?? [:]
       let name = names["zh-Hans"] ?? original?.name ?? (title.titles == nil ? title.displayName : title.name)
@@ -160,6 +160,7 @@ enum CatalogSearch {
   }
 
   static func find(_ query: String, generations: Set<Int>, language: GameTitleLanguage = .simplified) -> [Game] {
+    guard !Task.isCancelled else { return [] }
     let ordered: [OrderedEntry]
     switch language {
     case .simplified: ordered = simplified
@@ -172,6 +173,7 @@ enum CatalogSearch {
     let tokens = tokens(in: term)
     var buckets = Array(repeating: [Game](), count: 8)
     for row in ordered {
+      if Task.isCancelled { return [] }
       let entry = row.entry
       guard generations.isEmpty || !generations.isDisjoint(with: entry.game.editions.keys) else { continue }
       let rank: Int

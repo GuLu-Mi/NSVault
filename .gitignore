@@ -20,3 +20,6 @@ collection.json
 !/catalog/content-bounds.json
 !/catalog/fan-titles.json
 !/catalog/art-sources.json
+!/catalog/release-dates.json
+!/catalog/series-aliases.json
+!/catalog/title-overrides.json

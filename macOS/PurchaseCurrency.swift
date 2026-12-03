@@ -15,6 +15,10 @@ enum PurchaseCurrency: String, CaseIterable, Codable {
 
   var wholeUnits: Bool { self == .jpy || self == .krw }
 
+  func accepts(_ cents: Int) -> Bool {
+    (0...999_999_999).contains(cents) && (!wholeUnits || cents.isMultiple(of: 100))
+  }
+
   func label(in language: GameTitleLanguage) -> String {
     let name = Locale(identifier: language.rawValue).localizedString(forCurrencyCode: rawValue) ?? rawValue
     return "\(rawValue) · \(name)"
@@ -27,7 +31,7 @@ enum PurchaseCurrency: String, CaseIterable, Codable {
     guard text.range(of: pattern, options: .regularExpression) != nil,
           let value = Decimal(string: text.replacingOccurrences(of: ",", with: ""), locale: Locale(identifier: "en_US_POSIX")) else { return nil }
     let hundredths = NSDecimalNumber(decimal: value * 100).intValue
-    guard (0...999_999_999).contains(hundredths), !wholeUnits || hundredths.isMultiple(of: 100) else { return nil }
+    guard accepts(hundredths) else { return nil }
     return hundredths
   }
 

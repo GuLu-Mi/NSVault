@@ -27,7 +27,7 @@ struct CopyDetail: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      stage.frame(width: 304)
+      CartridgeDetailStage(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title, language: language, number: row.printedCode ?? edition?.label(for: row.region)).id(row.id).frame(width: 304)
       Divider()
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 8) {
@@ -60,6 +60,8 @@ struct CopyDetail: View {
               Text(row.currency.amount(row.cents, in: language)).font(.system(size: 36, weight: .semibold, design: .rounded)).monospacedDigit()
               Text(verbatim: row.currency.rawValue).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             }.padding(.top, 2).padding(.bottom, 14)
+            metadata("目标价", row.targetPrice.map { $0.currency.price($0.cents, in: language) } ?? "", icon: "scope")
+            Divider().padding(.vertical, 9)
             metadata("购买日期", date, icon: "calendar")
             Divider().padding(.vertical, 9)
             metadata("购买渠道", row.source, icon: "bag")
@@ -77,7 +79,24 @@ struct CopyDetail: View {
       .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  private var stage: some View {
+  private func metadata(_ key: String, _ value: String, icon: String) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Label(language.text(key), systemImage: icon).foregroundStyle(.secondary)
+      Spacer(minLength: 4)
+      Text(value.isEmpty ? "—" : value).multilineTextAlignment(.trailing)
+    }.font(.callout)
+  }
+}
+
+struct CartridgeDetailStage: View {
+  let generation: Int
+  let artwork: CardArtwork
+  let title: String
+  let language: GameTitleLanguage
+  let number: String?
+  @Environment(\.colorScheme) private var scheme
+  private var isRed: Bool { generation == 2 }
+  var body: some View {
     let dark = scheme == .dark
     let light = dark ? (isRed ? Color(red: 0.34, green: 0.23, blue: 0.23) : Color(red: 0.22, green: 0.32, blue: 0.33))
                      : (isRed ? Color(red: 1, green: 0.92, blue: 0.84) : Color(red: 0.90, green: 0.96, blue: 0.93))
@@ -86,13 +105,12 @@ struct CopyDetail: View {
       RadialGradient(colors: [light, edge], center: UnitPoint(x: 0.45, y: 0.38), startRadius: 18, endRadius: 280)
       Ellipse().fill(.black.opacity(dark ? 0.35 : 0.17)).frame(width: 144, height: 10)
         .blur(radius: 8).offset(y: 155).allowsHitTesting(false)
-      CartridgeViewer(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title)
-        .id(row.id)
+      CartridgeViewer(generation: generation, artwork: artwork, title: title)
       VStack(alignment: .leading, spacing: 0) {
         Label(language.text("卡带详情"), systemImage: "square.3.layers.3d")
           .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
         Spacer()
-        if let number = row.printedCode ?? edition?.label(for: row.region) {
+        if let number {
           HStack(spacing: 9) {
             Image(systemName: "barcode").font(.title3)
             Text(verbatim: number).font(.system(.callout, design: .monospaced).weight(.medium))
@@ -103,11 +121,4 @@ struct CopyDetail: View {
     }.clipped()
   }
 
-  private func metadata(_ key: String, _ value: String, icon: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Label(language.text(key), systemImage: icon).foregroundStyle(.secondary)
-      Spacer(minLength: 4)
-      Text(value.isEmpty ? "—" : value).multilineTextAlignment(.trailing)
-    }.font(.callout)
-  }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import ImageIO
 
 enum CardRegion: String, Codable, CaseIterable {
   case japan = "JPN", america = "USA", europe = "EUR"
@@ -60,6 +61,7 @@ struct CardEdition {
 
   var releases: [String: [Pressing]] = [:]
   var presentation: [String: RegionalPresentation] = [:]
+  var catalogCover: String?
 
   func regionalPresentation(for region: CardRegion?) -> RegionalPresentation? {
     region.flatMap { presentation[$0.market] }
@@ -117,6 +119,42 @@ struct CardArtwork: Hashable {
   var caption: FanCaption?
   var fallbackTitle = ""
 
+  // Coordinates in the 672 × 992 cartridge artwork, measured from the lower left.
+  private static let stickerFrame = CGRect(x: 48, y: 203, width: 576, height: 718)
+
+  static func thumbnail(at url: URL, longestSide: Int) -> CGImage? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: longestSide
+    ] as CFDictionary)
+  }
+
+  /// Timeline tiles display the sticker alone. Catalog illustrations are already cropped;
+  /// the original hand-drawn set ships with the whole shell around the same sticker frame.
+  func fanStickerThumbnail() -> NSImage? {
+    guard let caption, resource.hasPrefix("parody-") else { return nil }
+    let key = String(resource.dropFirst(7))
+    let standalone = key.hasPrefix("c1-") || key.hasPrefix("c2-")
+    let url = standalone
+      ? Bundle.main.url(forResource: key, withExtension: "webp", subdirectory: "Catalog/fan-art")
+      : Bundle.main.url(forResource: resource, withExtension: "webp")
+    let width = 144, height = 180
+    guard let url, let image = Self.thumbnail(at: url, longestSide: standalone ? height : 250),
+          let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let sticker = Self.stickerFrame
+    ctx.scaleBy(x: CGFloat(width) / sticker.width, y: CGFloat(height) / sticker.height)
+    ctx.translateBy(x: -sticker.minX, y: -sticker.minY)
+    ctx.interpolationQuality = .high
+    ctx.draw(image, in: standalone ? sticker : CGRect(x: 0, y: 0, width: 672, height: 992))
+    caption.draw(in: ctx)
+    guard let face = ctx.makeImage() else { return nil }
+    return NSImage(cgImage: face, size: .zero)
+  }
+
   private static let contentBounds: [String: [Int]] = {
     guard let url = Bundle.main.url(forResource: "content-bounds", withExtension: "json", subdirectory: "Catalog"),
           let data = try? Data(contentsOf: url),
@@ -147,48 +185,113 @@ struct CardArtwork: Hashable {
     }
   }
 
-  var image: NSImage {
+  private static let thumbnails: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.totalCostLimit = 12 * 1024 * 1024
+    return cache
+  }()
+  var cacheKey: NSString {
     let parts = [fallbackTitle, resource, number, layout.rawValue, caption?.language.rawValue ?? "", caption?.upper ?? "", caption?.main ?? ""]
-    let cacheKey = parts.joined(separator: "\u{1F}") as NSString
-    if let image = Self.cache.object(forKey: cacheKey) { return image }
+    return parts.joined(separator: "\u{1F}") as NSString
+  }
+
+  private func renderKey(shelf: Bool) -> NSString {
+    shelf ? cacheKey.appending("/shelf") as NSString : cacheKey
+  }
+
+  func cachedImage(thumbnail: Bool, shelf: Bool = false) -> NSImage? {
+    (thumbnail ? Self.thumbnails : Self.cache).object(forKey: renderKey(shelf: shelf))
+  }
+
+  var image: NSImage { render(thumbnail: false) }
+
+  private struct Bitmap {
+    let pixels: CGImage
+    let width, height: Int
+
+    init?(url: URL, maxPixels: Int?) {
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = metadata[kCGImagePropertyPixelWidth] as? Int,
+            let height = metadata[kCGImagePropertyPixelHeight] as? Int else { return nil }
+      let image: CGImage?
+      if let maxPixels {
+        image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceShouldCacheImmediately: true,
+          kCGImageSourceThumbnailMaxPixelSize: maxPixels
+        ] as CFDictionary)
+      } else {
+        image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+      }
+      guard let image else { return nil }
+      self.width = width
+      self.height = height
+      self.pixels = image
+    }
+  }
+
+  private static func shell(_ name: String, thumbnail: Bool) -> Bitmap? {
+    Bundle.main.url(forResource: name, withExtension: "webp").flatMap { Bitmap(url: $0, maxPixels: thumbnail ? 150 : nil) }
+  }
+  private static let smallShells = ["catalog-shell1": shell("catalog-shell1", thumbnail: true),
+                                    "catalog-shell2": shell("catalog-shell2", thumbnail: true)]
+  private static let largeShells = ["catalog-shell1": shell("catalog-shell1", thumbnail: false),
+                                    "catalog-shell2": shell("catalog-shell2", thumbnail: false)]
+
+  func render(thumbnail: Bool, shelf: Bool = false) -> NSImage {
+    let cache = thumbnail ? Self.thumbnails : Self.cache
+    let keyForCache = renderKey(shelf: shelf)
+    if let image = cache.object(forKey: keyForCache) { return image }
     let parody = resource.hasPrefix("parody-")
     let key = parody ? String(resource.dropFirst(7)) : resource
     let paired = key.hasPrefix("c1-") || key.hasPrefix("c2-")
     let shell = paired ? (key.hasPrefix("c2-") ? "catalog-shell2" : "catalog-shell1") : resource
     let overlayShell = !paired && !parody && layout == .overlay
       ? Bundle.main.url(forResource: "overlay-" + key, withExtension: "webp") : nil
-    guard let url = overlayShell ?? Bundle.main.url(forResource: shell, withExtension: "webp"),
-          let base = NSImage(contentsOf: url),
-          let original = base.cgImage(forProposedRect: nil, context: nil, hints: nil)
-    else {
+    let bitmap: Bitmap?
+    if paired {
+      bitmap = (thumbnail ? Self.smallShells : Self.largeShells)[shell] ?? nil
+    } else {
+      let url = overlayShell ?? Bundle.main.url(forResource: shell, withExtension: "webp")
+      bitmap = url.flatMap { Bitmap(url: $0, maxPixels: thumbnail ? 150 : nil) }
+    }
+    guard let base = bitmap else {
       let image = textLabel
-      Self.cache.setObject(image, forKey: cacheKey, cost: 336 * 496 * 4)
+      cache.setObject(image, forKey: keyForCache, cost: 336 * 496 * 4)
       return image
     }
-    let w = original.width, h = original.height
-    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+    let w = base.width, h = base.height
+    // The tallest shelf card is 330 points. Keep two physical pixels per point plus a margin for tilt.
+    let outputScale = thumbnail ? 0.125 : (shelf ? min(1, 704 / CGFloat(h)) : 1)
+    let outputWidth = max(1, Int((CGFloat(w) * outputScale).rounded()))
+    let outputHeight = max(1, Int((CGFloat(h) * outputScale).rounded()))
+    guard let ctx = CGContext(data: nil, width: outputWidth, height: outputHeight, bitsPerComponent: 8,
                               bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { return base }
-    ctx.draw(original, in: CGRect(x: 0, y: 0, width: w, height: h))
+    else { return NSImage(cgImage: base.pixels, size: .zero) }
+    ctx.scaleBy(x: CGFloat(outputWidth) / CGFloat(w), y: CGFloat(outputHeight) / CGFloat(h))
+    ctx.draw(base.pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
     if paired {
       let directory = parody ? "Catalog/fan-art" : "Catalog/art"
       if let url = Bundle.main.url(forResource: key, withExtension: "webp", subdirectory: directory),
-         let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+         let source = Bitmap(url: url, maxPixels: thumbnail ? 256 : nil) {
+        let image = source.pixels
         // Earlier catalog files hold two 336 × 419 stickers side by side.
-        let sticker = image.width == 672 && image.height == 419
-          ? image.cropping(to: CGRect(x: 0, y: 0, width: 336, height: 419)) : image
+        let sticker = source.width == 672 && source.height == 419
+          ? image.cropping(to: CGRect(x: 0, y: 0, width: image.width / 2, height: image.height)) : image
         if let sticker {
           ctx.saveGState()
           ctx.addPath(CGPath(roundedRect: CGRect(x: 48, y: 117, width: 576, height: 804),
                              cornerWidth: 27, cornerHeight: 27, transform: nil))
           ctx.clip()
           ctx.interpolationQuality = .high
-          let target = CGRect(x: 48, y: 203, width: 576, height: 718)
+          let target = Self.stickerFrame
           ctx.clip(to: target)
+          let pixelScale = CGFloat(sticker.height) / CGFloat(source.height)
           if layout == .fullBleed, !parody, let edges = Self.contentBounds[key],
-             edges.count == 2, edges[0] >= 0, edges[1] <= sticker.height, edges[0] < edges[1],
-             let face = sticker.cropping(to: CGRect(x: 0, y: edges[0], width: sticker.width, height: edges[1] - edges[0])) {
+             edges.count == 2, edges[0] >= 0, edges[1] <= source.height, edges[0] < edges[1],
+             let face = sticker.cropping(to: CGRect(x: 0, y: CGFloat(edges[0]) * pixelScale, width: CGFloat(sticker.width), height: CGFloat(edges[1] - edges[0]) * pixelScale)) {
             let scale = max(target.width / CGFloat(face.width), target.height / CGFloat(face.height))
             let size = CGSize(width: CGFloat(face.width) * scale, height: CGFloat(face.height) * scale)
             ctx.draw(face, in: CGRect(x: target.midX - size.width / 2, y: target.midY - size.height / 2, width: size.width, height: size.height))
@@ -210,9 +313,9 @@ struct CardArtwork: Hashable {
     // Center the printed code in the sticker's black band (y=789...875 from the top).
     ctx.textPosition = CGPoint(x: CGFloat(w)/2 - ink.midX, y: CGFloat(h) - 832 - ink.midY)
     CTLineDraw(line, ctx)
-    guard let cg = ctx.makeImage() else { return base }
-    let image = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
-    Self.cache.setObject(image, forKey: cacheKey, cost: w*h*4)
+    guard let cg = ctx.makeImage() else { return NSImage(cgImage: base.pixels, size: .zero) }
+    let image = NSImage(cgImage: cg, size: NSSize(width: outputWidth, height: outputHeight))
+    cache.setObject(image, forKey: keyForCache, cost: outputWidth*outputHeight*4)
     return image
   }
 }

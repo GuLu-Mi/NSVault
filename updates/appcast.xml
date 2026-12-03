@@ -1,9 +1,16 @@
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <title>NS Vault</title>
     <link>https://github.com/GuLu-Mi/NSVault/releases</link>
     <description>Stable macOS updates for NS Vault</description>
+    <item>
+      <title>NS Vault 0.2.0</title>
+      <sparkle:version>60</sparkle:version>
+      <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/GuLu-Mi/NSVault/releases/download/v0.2.0/NSVault-0.2.0.zip" type="application/octet-stream" length="505458805" sparkle:edSignature="apBODQXJKIuy3VuqvxJ/6AYGGnh+nB1zI8v+eHBAoXzWKGFTUoqW8DjY3rjfCjzssINLRalfIeWwXgkRan7gCA==" />
+    </item>
     <item>
       <title>NS Vault 0.1.0</title>
       <sparkle:version>59</sparkle:version>

@@ -9,6 +9,7 @@ enum VaultAppearance: String, CaseIterable {
 struct PageSettings: View {
   let close: () -> Void
   @ObservedObject private var updates = VaultUpdates.shared
+  @AppStorage("parodyCovers") private var fanCovers = false
   @AppStorage("coverLayout") private var layout: CoverLayout = .overlay
   @AppStorage("gameTitleLanguage") private var language: GameTitleLanguage = .simplified
   @AppStorage("vaultAppearance") private var appearance: VaultAppearance = .dark
@@ -36,7 +37,7 @@ struct PageSettings: View {
         }.padding(16)
         Divider().padding(.horizontal, 16)
         HStack(spacing: 14) {
-          Image(nsImage: example.artwork(parody: false, layout: layout).image)
+          Image(nsImage: example.artwork(parody: fanCovers, layout: layout, language: language).image)
             .resizable().interpolation(.high).scaledToFit().frame(width: 48, height: 72)
             .accessibilityLabel(language.text("封面显示"))
           VStack(alignment: .leading, spacing: 5) {

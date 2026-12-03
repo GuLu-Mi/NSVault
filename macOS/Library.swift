@@ -51,12 +51,18 @@ struct Game: Identifiable {
 
 }
 
+struct TargetPrice: Codable, Equatable {
+  let cents: Int
+  let currency: PurchaseCurrency
+}
+
 struct CopyRecord: Codable, Identifiable, Equatable {
   var id = UUID()
   var game: String
   var gen: Int
   var cents: Int
   var currency: PurchaseCurrency = .cny
+  var targetPrice: TargetPrice?
   var region: CardRegion?
   var printedCode: String?
   var addedAt: Date?
@@ -96,6 +102,7 @@ struct WishRecord: Codable, Identifiable, Equatable {
   var currency: PurchaseCurrency
   var title: Game { Game.byID[game]! }
   var version: WishVersion { WishVersion(game: game, gen: gen, region: region) }
+  var targetPrice: TargetPrice? { targetCents.map { TargetPrice(cents: $0, currency: currency) } }
 }
 
 extension CopyRecord {
@@ -107,6 +114,7 @@ extension CopyRecord {
     cents = try values.decode(Int.self, forKey: .cents)
     // Records created before currency selection were exclusively priced in CNY.
     currency = try values.decodeIfPresent(PurchaseCurrency.self, forKey: .currency) ?? .cny
+    targetPrice = try values.decodeIfPresent(TargetPrice.self, forKey: .targetPrice)
     region = try values.decodeIfPresent(CardRegion.self, forKey: .region)
     printedCode = try values.decodeIfPresent(String.self, forKey: .printedCode)
     addedAt = try values.decodeIfPresent(Date.self, forKey: .addedAt)
@@ -144,10 +152,42 @@ enum LibraryError: LocalizedError {
   }
 }
 
+final class CollectionSelection: ObservableObject {
+  @Published var index = 0
+}
+
 final class Library: ObservableObject {
-  @Published private(set) var rows: [CopyRecord] = []
+  @Published private(set) var rows: [CopyRecord] = [] {
+    didSet { sortedCache = nil; filteredCache = nil }
+  }
+  private var sortedCache: (CollectionSort, Bool, GameTitleLanguage, [CopyRecord])?
+  private var filteredCache: (String, Int, [CopyRecord], String)?
+
+  func orderedRows(sort: CollectionSort, ascending: Bool, language: GameTitleLanguage) -> [CopyRecord] {
+    if let (oldSort, oldDirection, oldLanguage, result) = sortedCache,
+       oldSort == sort, oldDirection == ascending, oldLanguage == language { return result }
+    let result = sort.ordered(rows, ascending: ascending, language: language)
+    sortedCache = (sort, ascending, language, result)
+    filteredCache = nil
+    return result
+  }
+
+  func collectionIndex(query: String, generation: Int, sort: CollectionSort, ascending: Bool,
+                       language: GameTitleLanguage) -> (rows: [CopyRecord], totals: String) {
+    let ordered = orderedRows(sort: sort, ascending: ascending, language: language)
+    if let (oldQuery, oldGeneration, visible, totals) = filteredCache,
+       oldQuery == query, oldGeneration == generation { return (visible, totals) }
+    let visible = CatalogSearch.collection(ordered, query: query, generation: generation)
+    let totals = PurchaseCurrency.totals(for: visible, in: language)
+    filteredCache = (query, generation, visible, totals)
+    return (visible, totals)
+  }
   @Published private(set) var wishes: [WishRecord] = []
-  @Published var selected = 0
+  let selection = CollectionSelection()
+  var selected: Int {
+    get { selection.index }
+    set { if selection.index != newValue { selection.index = newValue } }
+  }
   @Published var message: String?
   private let file: URL
   private var readFailed = false
@@ -197,18 +237,17 @@ final class Library: ObservableObject {
     for i in data.wishes.indices {
       if let canonical = Game.replacements[data.wishes[i].game] { data.wishes[i].game = canonical }
     }
-    guard (1...3).contains(data.version),
+    guard (1...4).contains(data.version),
       Set(data.wishes.map(\.id)).count == data.wishes.count,
       Set(data.wishes.map(\.version)).count == data.wishes.count,
       Set(data.wishes.map(\.id)).isDisjoint(with: data.rows.map(\.id)),
       data.wishes.allSatisfy({ wish in
-        Game.byID[wish.game]?.editions[wish.gen] != nil && (wish.targetCents.map {
-          (0...999_999_999).contains($0) && (!wish.currency.wholeUnits || $0.isMultiple(of: 100))
-        } ?? true)
+        Game.byID[wish.game]?.editions[wish.gen] != nil && (wish.targetCents.map(wish.currency.accepts) ?? true)
       }),
       Set(data.rows.map(\.id)).count == data.rows.count,
-      data.rows.allSatisfy({
-        Game.byID[$0.game]?.editions[$0.gen] != nil && (0...999_999_999).contains($0.cents) && (!$0.currency.wholeUnits || $0.cents.isMultiple(of: 100))
+      data.rows.allSatisfy({ row in
+        Game.byID[row.game]?.editions[row.gen] != nil && row.currency.accepts(row.cents)
+          && (row.targetPrice.map { $0.currency.accepts($0.cents) } ?? true)
       })
     else { throw LibraryError.invalid }
     return data
@@ -216,7 +255,9 @@ final class Library: ObservableObject {
   static func write(_ rows: [CopyRecord], to url: URL, selectedID: UUID? = nil, wishes: [WishRecord] = []) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    try encoder.encode(CollectionFile(rows: rows, selectedID: selectedID, wishes: wishes)).write(
+    // Older builds ignore unknown row fields. Only require the new reader if a target is stored.
+    let version = rows.contains { $0.targetPrice != nil } ? 4 : 3
+    try encoder.encode(CollectionFile(version: version, rows: rows, selectedID: selectedID, wishes: wishes)).write(
       to: url, options: .atomic)
   }
   func commit(_ updated: [CopyRecord], selecting id: UUID? = nil, wishes updatedWishes: [WishRecord]? = nil) throws {
@@ -245,6 +286,7 @@ final class Library: ObservableObject {
     guard wishes.contains(wish), copy.id == wish.id, !rows.contains(where: { $0.id == copy.id })
     else { throw LibraryError.missingWish }
     var copy = copy
+    copy.targetPrice = wish.targetPrice
     copy.addedAt = Date()
     try commit(rows + [copy], selecting: copy.id, wishes: wishes.filter { $0.id != wish.id })
   }
@@ -281,6 +323,7 @@ final class Library: ObservableObject {
       updated.append(row)
     } else {
       row.addedAt = updated[index].addedAt
+      row.targetPrice = updated[index].targetPrice
       updated[index] = row
     }
     try commit(updated, selecting: row.id)

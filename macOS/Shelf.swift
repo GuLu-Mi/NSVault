@@ -4,14 +4,17 @@ import SwiftUI
 private final class CartridgeLayers {
   let body = CALayer(), face = CALayer(), mirror = CALayer(), shine = CALayer()
   let side = CAGradientLayer(), seam = CALayer()
-  let laminate = CALayer(), silhouette = CALayer(), fade = CAGradientLayer()
+  let laminate = CALayer(), silhouette = CALayer()
   var yaw = 0.0, pitch = 0.0, roll = 0.0, light = 0.0
   var spot = CGPoint(x: 0.5, y: 0.5)
 
+  private var lastSize = CGRect.zero
+  private var lastYaw = Double.nan, lastPitch = Double.nan
+  private var load: Operation?
+  deinit { load?.cancel() }
+
   init(artwork: CardArtwork, generation: Int) {
-    let image = artwork.image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     for layer in [face, mirror, silhouette] {
-      layer.contents = image
       layer.contentsGravity = .resize
       layer.minificationFilter = .trilinear
       layer.allowsEdgeAntialiasing = true
@@ -33,21 +36,32 @@ private final class CartridgeLayers {
     }
     body.addSublayer(face)
     face.addSublayer(laminate)
+    laminate.isHidden = true
     laminate.mask = silhouette
     shine.contents = Self.glossTexture
     laminate.addSublayer(shine)
-    fade.colors = [NSColor.white.withAlphaComponent(0.19).cgColor, NSColor.clear.cgColor]
-    fade.startPoint = CGPoint(x: 0.5, y: 0)
-    fade.endPoint = CGPoint(x: 0.5, y: 0.28)
-    mirror.mask = fade
+    load = ShelfImages.loadFace(artwork) { [weak self] texture, reflection in
+      guard let self else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      self.face.contents = texture
+      self.silhouette.contents = texture
+      self.mirror.contents = reflection
+      CATransaction.commit()
+    }
   }
   func setBackingScale(_ scale: CGFloat) {
-    for layer in [body, side, seam, face, mirror, laminate, silhouette, shine, fade] {
+    for layer in [body, side, seam, face, mirror, laminate, silhouette, shine] {
       layer.contentsScale = scale
     }
   }
 
   func layout(size: CGRect, yaw: Double, pitch: Double) {
+    let resized = size != lastSize
+    guard resized || yaw != lastYaw || pitch != lastPitch else { return }
+    lastSize = size
+    lastYaw = yaw
+    lastPitch = pitch
     // Project the back of the shell into face coordinates before the whole card turns.
     let thickness = size.width * 0.058
     let dx = -thickness * tan(yaw * .pi / 180)
@@ -55,15 +69,17 @@ private final class CartridgeLayers {
     let outline = size.insetBy(dx: size.width * 3 / 672, dy: size.width * 3 / 672)
     for (layer, depth) in [(side as CALayer, 1.0), (seam, 0.34)] {
       layer.frame = outline.union(outline.offsetBy(dx: dx * depth, dy: dy * depth))
-      layer.cornerRadius = size.width * 0.115
+      if resized { layer.cornerRadius = size.width * 0.115 }
     }
+    guard resized else { return }
+    body.bounds = size
     face.frame = size
     laminate.frame = size
     silhouette.frame = size
-    mirror.bounds = size
-    mirror.position = CGPoint(x: size.midX, y: -size.midY - 2)
+    let reflectionHeight = size.height * ShelfImages.reflectionFraction
+    mirror.bounds = CGRect(x: 0, y: 0, width: size.width, height: reflectionHeight)
+    mirror.position = CGPoint(x: size.midX, y: -reflectionHeight / 2 - 2)
     mirror.transform = CATransform3DMakeScale(1, -1, 1)
-    fade.frame = size
   }
 
   static let glossTexture: CGImage? = {
@@ -94,18 +110,60 @@ private final class CartridgeLayers {
 }
 
 final class ShelfView: NSView {
-  private var cards = [CartridgeLayers]()
+  private let previewOnly: Bool
+  private var previewArtwork: CardArtwork?
+  private var previewGeneration: Int?
+  private let stage = CALayer()
+  private let backdrop = CAGradientLayer()
+  private var darkBackdrop: Bool?
+
+  init(frame: NSRect, previewOnly: Bool = false) {
+    self.previewOnly = previewOnly
+    super.init(frame: frame)
+    stage.cornerRadius = 12
+    stage.cornerCurve = .continuous
+    stage.masksToBounds = true
+    stage.borderWidth = previewOnly ? 0 : 1
+    backdrop.type = .radial
+    backdrop.startPoint = CGPoint(x: 0.5, y: 0.5)
+    backdrop.locations = [0.06, 1]
+    backdrop.zPosition = -1000
+    if !previewOnly { stage.addSublayer(backdrop) }
+    layer = CALayer()
+    wantsLayer = true
+    layer?.addSublayer(stage)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func updateBackdrop(dark: Bool) {
+    guard darkBackdrop != dark else { return }
+    darkBackdrop = dark
+    let center = NSColor(white: dark ? 0.16 : 0.985, alpha: 1)
+    let edge = NSColor(white: dark ? 0.048 : 0.86, alpha: 1)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    backdrop.colors = [center.cgColor, edge.cgColor]
+    stage.borderColor = (dark ? NSColor.white : .black).withAlphaComponent(0.1).cgColor
+    CATransaction.commit()
+  }
+
+  private var cards = [Int: CartridgeLayers]()
+  private var rows = [CopyRecord]()
+  private var visibleRange: ClosedRange<Int>?
+  private var parody = false
+  private var coverLayout = CoverLayout.overlay
+  private var language = GameTitleLanguage.simplified
   private var reported: Int?
   private var browsing = false
   private var damping = 19.0
-  private var artKeys = [CardArtwork]()
   private var target = 0
   private var position = 0.0
   private var hovered: Int?
   private var pointerPoint = CGPoint.zero
   private var pointerTime = -Double.infinity
   private var pointerVelocity = CGVector.zero
-  private var ticker: Timer?
+  private var stopFrames: (() -> Void)?
+  private var dragFramePending = false
   private var lastFrame = 0.0
   private var tracking: NSTrackingArea?
   private var stroke: ShelfStroke?
@@ -117,26 +175,49 @@ final class ShelfView: NSView {
   private var dragging = false
   var pick: (Int) -> Void = { _ in }
   var detail: () -> Void = {}
-  private var height: CGFloat { min(max(bounds.height - 76, 150), 330) }
+  private var height: CGFloat {
+    if previewOnly { return max(1, min(bounds.height - 44, (bounds.width - 44) * 31 / 21)) }
+    return min(max(bounds.height - 76, 150), 330)
+  }
   private var width: CGFloat { height * (21 / 31) }
-  override var acceptsFirstResponder: Bool { true }
+  override var acceptsFirstResponder: Bool { !previewOnly }
+
+  func updatePreview(_ artwork: CardArtwork, generation: Int) {
+    guard previewArtwork != artwork || previewGeneration != generation else { return }
+    previewArtwork = artwork
+    previewGeneration = generation
+    cards[0]?.body.removeFromSuperlayer()
+    let card = CartridgeLayers(artwork: artwork, generation: generation)
+    card.mirror.isHidden = true
+    card.body.shadowColor = NSColor.black.cgColor
+    card.body.shadowOpacity = 0.22
+    card.body.shadowOffset = CGSize(width: 0, height: -5)
+    card.body.shadowRadius = 7
+    cards[0] = card
+    card.setBackingScale(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
+    stage.addSublayer(card.body)
+    hovered = nil
+    pointerVelocity = .zero
+    needsLayout = true
+  }
 
   func update(rows: [CopyRecord], selected: Int, parody: Bool = false, layout: CoverLayout = .overlay, language: GameTitleLanguage = .simplified) {
-    wantsLayer = true
-    let keys = rows.map { $0.artwork(parody: parody, layout: layout, language: language) }
-    if keys != artKeys {
-      cards.forEach { $0.body.removeFromSuperlayer() }
-      cards = zip(keys, rows).map { CartridgeLayers(artwork: $0.0, generation: $0.1.gen) }
-      for card in cards {
-        card.setBackingScale(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
-        layer?.addSublayer(card.body)
-      }
-      let initial = artKeys.isEmpty
-      artKeys = keys
-      if initial || abs(selected - target) > 4 { position = Double(selected) }
+    let changed = self.rows != rows || self.parody != parody || coverLayout != layout || self.language != language
+    if changed {
+      let initial = self.rows.isEmpty
+      for card in cards.values { card.body.removeFromSuperlayer() }
+      cards.removeAll()
+      visibleRange = nil
+      self.rows = rows
+      self.parody = parody
+      self.coverLayout = layout
+      self.language = language
+      if initial || abs(selected - target) > 4 || position >= Double(rows.count) { position = Double(selected) }
+      reported = nil
       hovered = nil
       needsLayout = true
     }
+    let selectionChanged = selected != reported
     if selected != reported {
       target = selected
       reported = selected
@@ -147,15 +228,45 @@ final class ShelfView: NSView {
       stroke = nil
       dragging = false
     }
-    animate()
+    if changed || selectionChanged { animate() }
+  }
+
+  private func prepareVisibleCards() {
+    guard !rows.isEmpty else { return }
+    // Retain a card beyond either edge so it is ready as the shelf moves.
+    let halfViewport = bounds.width / (2 * width)
+    let radius = max(2, Int(ceil(1 + (halfViewport + 0.5 - 0.93) / 0.34)) + 1)
+    let center = min(rows.count - 1, max(0, Int(position.rounded())))
+    let visible = max(0,center-radius)...min(rows.count-1,center+radius)
+    guard visibleRange != visible else { return }
+    visibleRange = visible
+    for index in cards.keys where !visible.contains(index) {
+      cards.removeValue(forKey:index)?.body.removeFromSuperlayer()
+    }
+    // Start the central card's image job before the cards at the edges.
+    for offset in 0...radius {
+      for index in (offset == 0 ? [center] : [center-offset,center+offset]) where visible.contains(index) && cards[index] == nil {
+        let row = rows[index]
+        let card = CartridgeLayers(artwork: row.artwork(parody: parody, layout: coverLayout, language: language), generation: row.gen)
+        card.setBackingScale(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
+        cards[index] = card
+        stage.addSublayer(card.body)
+      }
+    }
   }
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     let scale = window?.backingScaleFactor ?? 1
-    for card in cards { card.setBackingScale(scale) }
+    for card in cards.values { card.setBackingScale(scale) }
   }
   override func layout() {
     super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    stage.frame = bounds
+    backdrop.frame = stage.bounds
+    backdrop.endPoint = CGPoint(x: 0.5 + 500 / max(1, bounds.width), y: 0.5 + 500 / max(1, bounds.height))
+    CATransaction.commit()
     render(dt: 0)
   }
   override func updateTrackingAreas() {
@@ -171,26 +282,39 @@ final class ShelfView: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     window?.acceptsMouseMovedEvents = true
-    if window == nil {
-      ticker?.invalidate()
-      ticker = nil
+    if window == nil { stopAnimation() }
+    else { needsLayout = true; animate() }
+  }
+
+  private func stopAnimation() {
+    stopFrames?()
+    stopFrames = nil
+  }
+
+  private func animate() {
+    guard stopFrames == nil, let window else { return }
+    lastFrame = CACurrentMediaTime()
+    if #available(macOS 14.0, *) {
+      let link = displayLink(target: self, selector: #selector(frameTick))
+      let maximum = Float(window.screen?.maximumFramesPerSecond ?? 60)
+      if maximum >= 60 {
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maximum, preferred: maximum)
+      }
+      stopFrames = { link.invalidate() }
+      link.add(to: .main, forMode: .common)
+    } else {
+      let frameRate = max(30, window.screen?.maximumFramesPerSecond ?? 60)
+      let timer = Timer(timeInterval: 1 / Double(frameRate), repeats: true) { [weak self] _ in self?.frameTick() }
+      stopFrames = { timer.invalidate() }
+      RunLoop.main.add(timer, forMode: .common)
     }
   }
-  private func animate() {
-    guard ticker == nil else { return }
-    lastFrame = CACurrentMediaTime()
-    let timer = Timer(timeInterval: 1 / 90, repeats: true) { [weak self] t in
-      guard let self else {
-        t.invalidate()
-        return
-      }
-      let now = CACurrentMediaTime()
-      let dt = min(0.06, now - self.lastFrame)
-      self.lastFrame = now
-      self.render(dt: dt)
-    }
-    ticker = timer
-    RunLoop.main.add(timer, forMode: .common)
+
+  @objc private func frameTick() {
+    let now = CACurrentMediaTime()
+    let dt = min(0.06, now - lastFrame)
+    lastFrame = now
+    render(dt: dt)
   }
   private func render(dt: Double) {
     let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -219,12 +343,12 @@ final class ShelfView: NSView {
     var moving = stroke == nil && position != dest
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    for (i, c) in cards.enumerated() {
+    prepareVisibleCards()
+    for (i, c) in cards {
       let d = Double(i) - position
       let dist = abs(d)
       let near = min(dist, 1)
-      c.body.isHidden = dist > 7
-      if c.body.isHidden { continue }
+
       let sign = d < 0 ? -1.0 : 1.0
       let hot = hovered == i && stroke == nil
       let u = c.spot.x - 0.5
@@ -250,8 +374,7 @@ final class ShelfView: NSView {
       let scale = 1 - turn * 0.086
       let dx = sign * width * (near * 0.93 + max(0, dist - 1) * 0.34)
       let size = CGRect(x: 0, y: 0, width: width, height: height)
-      c.body.bounds = size
-      c.body.position = CGPoint(x: bounds.midX + dx, y: 45 + height / 2)
+      c.body.position = CGPoint(x: bounds.midX + dx, y: previewOnly ? bounds.midY : 45 + height / 2)
       c.body.zPosition = CGFloat(10 - dist)
       var transform = CATransform3DIdentity
       transform.m34 = -1 / (width * 4.2)
@@ -260,24 +383,26 @@ final class ShelfView: NSView {
       transform = CATransform3DRotate(transform, c.pitch * Double.pi / 180, 1, 0, 0)
       c.body.transform = CATransform3DRotate(transform, c.roll * Double.pi / 180, 0, 0, 1)
       c.layout(size: size, yaw: angle, pitch: c.pitch)
-      c.shine.frame = CGRect(
-        x: (c.spot.x - 0.34) * width, y: (c.spot.y - 0.22) * height, width: width * 0.68,
-        height: height * 0.44)
-      c.shine.opacity = Float(c.light)
+      let showGloss = c.light > 0.001
+      if c.laminate.isHidden == showGloss { c.laminate.isHidden = !showGloss }
+      if showGloss {
+        c.shine.frame = CGRect(
+          x: (c.spot.x - 0.34) * width, y: (c.spot.y - 0.22) * height, width: width * 0.68,
+          height: height * 0.44)
+        c.shine.opacity = Float(c.light)
+      }
     }
     CATransaction.commit()
-    if !moving && dt > 0 {
-      ticker?.invalidate()
-      ticker = nil
-    }
+    if !moving && dt > 0 { stopAnimation() }
   }
   private func hit(_ p: CGPoint) -> (Int, CGPoint)? {
     guard let root = layer else { return nil }
-    for i in cards.indices.sorted(by: { abs(Double($0) - position) < abs(Double($1) - position) })
-    where !cards[i].body.isHidden {
-      let f = cards[i].face
+    for i in cards.keys.sorted(by: { abs(Double($0) - position) < abs(Double($1) - position) })
+    {
+      guard let card = cards[i], !card.body.isHidden else { continue }
+      let f = card.face
       let local = f.convert(p, from: root)
-      let edge = cards[i].side
+      let edge = card.side
       if CGPath(roundedRect: edge.frame, cornerWidth: edge.cornerRadius, cornerHeight: edge.cornerRadius,
                 transform: nil).contains(local) {
         return (i, CGPoint(x: min(1, max(0, local.x / width)), y: min(1, max(0, local.y / height))))
@@ -302,7 +427,7 @@ final class ShelfView: NSView {
     pointerTime = e.timestamp
     pointerPoint = point
     hovered = found?.0
-    if let (i, spot) = found { cards[i].spot = spot }
+    if let (i, spot) = found { cards[i]?.spot = spot }
     animate()
   }
   override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
@@ -311,20 +436,20 @@ final class ShelfView: NSView {
     animate()
   }
   private func reportVisible() {
-    guard !cards.isEmpty else { return }
-    let index = max(0, min(cards.count - 1, Int(position.rounded())))
+    guard !rows.isEmpty else { return }
+    let index = max(0, min(rows.count - 1, Int(position.rounded())))
     if reported != index {
       reported = index
       pick(index)
     }
   }
   private func select(_ index: Int) {
-    guard !cards.isEmpty else { return }
+    guard !rows.isEmpty else { return }
     browsing = false
     stroke = nil
     settleSpeed = 0
     damping = 19
-    target = min(cards.count - 1, max(0, index))
+    target = min(rows.count - 1, max(0, index))
     hovered = nil
     reported = target
     pick(target)
@@ -340,7 +465,7 @@ final class ShelfView: NSView {
     // agree at release, so a fast flick glides naturally into the final slot.
     damping = abs(speed) > 2.4 ? 8 : 19
     let projected = position + speed * (abs(speed) > 2.4 ? 0.30 : 0.08)
-    target = max(0, min(cards.count - 1, Int(projected.rounded())))
+    target = max(0, min(rows.count - 1, Int(projected.rounded())))
     let distance = Double(target) - position
     settleSpeed = distance * speed > 0 ? speed : 0
     browsing = true
@@ -348,9 +473,10 @@ final class ShelfView: NSView {
     animate()
   }
   override func scrollWheel(with e: NSEvent) {
+    if previewOnly { super.scrollWheel(with: e); return }
     let delta =
       abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? -e.scrollingDeltaX : -e.scrollingDeltaY
-    guard !cards.isEmpty, !dragging, e.momentumPhase.isEmpty else { return }
+    guard !rows.isEmpty, !dragging, e.momentumPhase.isEmpty else { return }
     if e.phase.isEmpty {
       guard delta != 0 else { return }
       var steps = delta > 0 ? 1 : -1
@@ -382,18 +508,26 @@ final class ShelfView: NSView {
   }
   private func track(_ value: Double, at time: Double) {
     guard var current = stroke else { return }
-    let bounded = min(Double(cards.count - 1), max(0, current.start + value))
+    let bounded = min(Double(rows.count - 1), max(0, current.start + value))
     current.move(to: bounded - current.start, time: time)
     browsing = true
     stroke = current
-    position = min(Double(cards.count - 1), max(0, current.position))
+    position = min(Double(rows.count - 1), max(0, current.position))
     settleSpeed = current.velocity
     hovered = nil
-    reportVisible()
-    render(dt: 0)
-    animate()
+    // AppKit already coalesces pointer events. Submit the newest pose in the same
+    // run-loop turn instead of making input wait for a second frame callback.
+    if stopFrames != nil { stopAnimation() }
+    guard !dragFramePending else { return }
+    dragFramePending = true
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      guard let self else { return }
+      self.dragFramePending = false
+      if self.stroke != nil { self.frameTick() }
+    }
   }
   override func mouseDown(with e: NSEvent) {
+    if previewOnly { return }
     window?.makeFirstResponder(self)
     let p = convert(e.locationInWindow, from: nil)
     stroke = ShelfStroke(start: position, time: e.timestamp)
@@ -403,7 +537,7 @@ final class ShelfView: NSView {
     dragging = false
   }
   override func mouseDragged(with e: NSEvent) {
-    guard let down, !cards.isEmpty else { return }
+    guard let down, !rows.isEmpty else { return }
     let dx = convert(e.locationInWindow, from: nil).x - down.x
     guard dragging || abs(dx) > 4 else { return }
     dragging = true
@@ -415,7 +549,7 @@ final class ShelfView: NSView {
     if !dragging && abs(dx) > 4 { mouseDragged(with: e) }
     if dragging, let finished = stroke {
       let value =
-        min(Double(cards.count - 1), max(0, finished.start - dx / (width * 0.78))) - finished.start
+        min(Double(rows.count - 1), max(0, finished.start - dx / (width * 0.78))) - finished.start
       if abs(value - finished.travel) > 0.001 { track(value, at: e.timestamp) }
       dragging = false
       release(at: e.timestamp)
@@ -444,12 +578,24 @@ struct Shelf: NSViewRepresentable {
   let parody: Bool
   let coverLayout: CoverLayout
   var language: GameTitleLanguage = .simplified
+  let dark: Bool
   let pick: (Int) -> Void
   let detail: () -> Void
-  func makeNSView(context: Context) -> ShelfView { ShelfView() }
+  func makeNSView(context: Context) -> ShelfView { ShelfView(frame: .zero) }
   func updateNSView(_ view: ShelfView, context: Context) {
+    view.updateBackdrop(dark: dark)
     view.pick = pick
     view.detail = detail
     view.update(rows: rows, selected: selected, parody: parody, layout: coverLayout, language: language)
+  }
+}
+
+struct WishCardPreview: NSViewRepresentable {
+  let artwork: CardArtwork
+  let generation: Int
+
+  func makeNSView(context: Context) -> ShelfView { ShelfView(frame: .zero, previewOnly: true) }
+  func updateNSView(_ view: ShelfView, context: Context) {
+    view.updatePreview(artwork, generation: generation)
   }
 }

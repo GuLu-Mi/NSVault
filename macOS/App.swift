@@ -36,11 +36,12 @@ struct NSVaultApp: App {
 }
 
 private enum EntryAction {
+  case timeline(CollectionEntryLink)
   case purchase(CopyRecord?), wish(WishRecord?), acquire(WishRecord)
 
   var titleKey: String {
     switch self {
-    case .purchase(nil): return "添加卡带"
+    case .purchase(nil), .timeline: return "添加卡带"
     case .purchase: return "编辑卡带"
     case .wish(nil): return "添加心愿"
     case .wish: return "编辑心愿"
@@ -49,6 +50,7 @@ private enum EntryAction {
   }
   var existingID: UUID? {
     switch self {
+    case .timeline: return nil
     case .purchase(let row): return row?.id
     case .wish(let wish): return wish?.id
     case .acquire(let wish): return wish.id
@@ -58,13 +60,22 @@ private enum EntryAction {
 }
 
 private enum Editor: Identifiable {
-  case entry(EntryAction), detail(CopyRecord)
+  case entry(EntryAction), detail(CopyRecord), release(Release)
   var id: String {
     switch self {
+    case .release(let release): return "release-" + release.id
     case .detail(let row): return "detail-" + row.id.uuidString
     case .entry(let action): return action.titleKey + (action.existingID?.uuidString ?? "")
     }
   }
+}
+
+// Browsing can change the centered card several times per second. Only the index
+// and shelf observe those changes; the window toolbar and other pages stay idle.
+private struct SelectedCopyView<Content: View>: View {
+  @ObservedObject var selection: CollectionSelection
+  @ViewBuilder let content: (Int) -> Content
+  var body: some View { content(selection.index) }
 }
 
 private struct LibraryWindow: View {
@@ -78,8 +89,10 @@ private struct LibraryWindow: View {
   @State private var generation = 0
   @State private var collectionQuery = ""
   @FocusState private var collectionSearchFocused: Bool
+  @State private var queuedEntry: CollectionEntryLink?
   @State private var editor: Editor?
   @State private var settingsShown = false
+  @State private var timelineShown = false
   @State private var detailPresented = false
   @State private var inWishlist = false
   @State private var wishQuery = ""
@@ -108,7 +121,7 @@ private struct LibraryWindow: View {
   var body: some View {
     let found = CatalogSearch.wishlist(library.wishes, query: wishQuery)
     let wish = found.first(where: { $0.id == wishID }) ?? found.first
-    let ordered = sort.ordered(library.rows, ascending: ascending, language: titleLanguage)
+    let ordered = library.orderedRows(sort: sort, ascending: ascending, language: titleLanguage)
     ZStack {
       HSplitView {
         VStack(alignment: .leading, spacing: 12) {
@@ -120,7 +133,7 @@ private struct LibraryWindow: View {
             WishIndex(wishes: found, query: $wishQuery, selectedID: wish?.id, language: titleLanguage,
                       parody: parodyCovers, layout: coverLayout) { wishID = $0.id }
           } else {
-            collectionIndex(ordered)
+            collectionIndex()
           }
         }.padding(14).frame(minWidth: 175, idealWidth: 215, maxWidth: 280)
         if inWishlist {
@@ -129,10 +142,29 @@ private struct LibraryWindow: View {
                    edit: { editor = .entry(.wish($0)) }, acquire: { editor = .entry(.acquire($0)) },
                    remove: { wishDeletion = $0 })
         } else {
-          collectionShelf(ordered)
+          SelectedCopyView(selection: library.selection) { selectedIndex in
+            collectionShelf(ordered, selected: library.rows.indices.contains(selectedIndex) ? library.rows[selectedIndex] : nil)
+          }
         }
-      }.opacity(settingsShown ? 0 : 1)
-        .disabled(settingsShown).accessibilityHidden(settingsShown)
+      }.opacity(settingsShown || timelineShown ? 0 : 1)
+        .disabled(settingsShown || timelineShown).accessibilityHidden(settingsShown || timelineShown)
+      if timelineShown {
+        VaultReleasePage(language: titleLanguage, fanCovers: parodyCovers, wished: Set(library.wishes.map(\.version)), addWish: { release, region in
+          let wish = WishRecord(game: release.gameID, gen: release.gen, region: region,
+                                targetCents: nil, currency: .preferred(for: titleLanguage))
+          do {
+            try library.saveWish(wish)
+            wishQuery = ""
+            wishID = wish.id
+          } catch { library.message = error.localizedDescription }
+        }, back: { timelineShown = false }, showDetail: { release in
+          detailPresented = true
+          editor = .release(release)
+          ShelfSounds.shared.play(.open)
+        }) { request in
+          editor = .entry(.timeline(request))
+        }.opacity(settingsShown ? 0 : 1).disabled(settingsShown).accessibilityHidden(settingsShown)
+      }
       if settingsShown {
         ScrollView { PageSettings { settingsShown = false } }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,12 +175,42 @@ private struct LibraryWindow: View {
     .preferredColorScheme(appearance.scheme)
     .focusedSceneValue(\.showVaultSettings, editor == nil ? { settingsShown = true } : nil)
     .onAppear { ShelfSounds.shared.prepare(); VaultUpdates.shared.start() }
+    .onOpenURL { url in
+      guard let request = CollectionEntryLink(url: url),
+            Game.byID[request.game]?.editions[request.generation] != nil,
+            CardRegion(rawValue: request.region) != nil else { return }
+      settingsShown = false
+      if editor == nil {
+        editor = .entry(.timeline(request))
+      } else if case .entry(.timeline(let current)) = editor, current == request {
+        NSApp.activate(ignoringOtherApps: true)
+      } else {
+        queuedEntry = request
+      }
+    }
     .toolbar {
-      ToolbarItem {
+      ToolbarItem(placement: .primaryAction) {
+        Toggle(isOn: $parodyCovers) {
+          HStack(spacing: 5) {
+            Image(systemName: parodyCovers ? "paintpalette.fill" : "paintpalette")
+            Text(titleLanguage.text("同人封面"))
+          }
+        }.toggleStyle(.button)
+          .help(titleLanguage.text("有同人封面的卡带会在整个应用中使用该封面。"))
+          .accessibilityIdentifier("toolbar-fan-covers")
+      }
+      if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+      ToolbarItem(placement: .primaryAction) {
+        Button { settingsShown = false; timelineShown.toggle() } label: {
+          HStack { Image(systemName: "calendar"); Text(titleLanguage.text("发售时间线")) }
+        }.accessibilityIdentifier("release-timeline")
+      }
+      if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+      ToolbarItem(placement: .primaryAction) {
         Button { settingsShown.toggle() } label: { Label(titleLanguage.text("设置"), systemImage: "gearshape") }
           .help(titleLanguage.text("设置"))
       }
-      ToolbarItem {
+      ToolbarItem(placement: .primaryAction) {
         Menu {
           Button(titleLanguage.text("导出收藏备份…")) { export() }
           Button(titleLanguage.text("导入收藏备份…")) { previewImport() }
@@ -156,16 +218,20 @@ private struct LibraryWindow: View {
           Label(titleLanguage.text("备份"), systemImage: "externaldrive")
         }.help(titleLanguage.text("收藏备份"))
       }
-      ToolbarItem {
+      ToolbarItem(placement: .primaryAction) {
         Button {
           editor = .entry(inWishlist ? .wish(nil) : .purchase(nil))
         } label: {
           Label(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"), systemImage: "plus")
         }
-        .disabled(settingsShown).keyboardShortcut("n").help(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"))
+        .disabled(settingsShown || timelineShown).keyboardShortcut("n").help(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"))
       }
     }
     .sheet(item: $editor, onDismiss: {
+      if let request = queuedEntry {
+        queuedEntry = nil
+        DispatchQueue.main.async { editor = .entry(.timeline(request)) }
+      }
       if detailPresented {
         detailPresented = false
         ShelfSounds.shared.play(.close)
@@ -181,12 +247,15 @@ private struct LibraryWindow: View {
           case .purchase(.some):
             if generation != 0 && selected?.gen != generation { generation = 0 }
           default:
+            timelineShown = false
             inWishlist = false
             generation = 0
             collectionQuery = ""
           }
           editor = nil
         }
+      case .release(let release):
+        ReleaseDetail(release: release, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
       case .detail(let row):
         CopyDetail(row: row, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
       }
@@ -239,8 +308,8 @@ private struct LibraryWindow: View {
       Text(library.message ?? "")
     }
   }
-  @ViewBuilder private func collectionIndex(_ ordered: [CopyRecord]) -> some View {
-    let visible = CatalogSearch.collection(ordered, query: collectionQuery, generation: generation)
+  @ViewBuilder private func collectionIndex() -> some View {
+    let (visible, totals) = library.collectionIndex(query: collectionQuery, generation: generation, sort: sort, ascending: ascending, language: titleLanguage)
     HStack(spacing: 6) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
       TextField(titleLanguage.text("搜索我的收藏"), text: $collectionQuery)
@@ -264,72 +333,35 @@ private struct LibraryWindow: View {
       Spacer(minLength: 0)
       CollectionSortPicker(sort: $sort, ascending: $ascending, language: titleLanguage)
     }
-    ScrollView {
-      LazyVStack(spacing: 3) {
-        if visible.isEmpty && !collectionQuery.isEmpty {
-          Text(titleLanguage.text("收藏中没有匹配的卡带")).font(.callout)
-            .foregroundStyle(.secondary).padding(.vertical, 14)
-        }
-        ForEach(visible) { row in
-          Button {
-            if let i = library.rows.firstIndex(where: { $0.id == row.id }) {
-              library.selected = i
-            }
-          } label: {
-            HStack(spacing: 9) {
-              Image(nsImage: row.artwork(parody: parodyCovers, layout: coverLayout, language: titleLanguage).image).resizable().interpolation(.high).scaledToFit().frame(width: 36, height: 42)
-                .cornerRadius(2)
-              VStack(alignment: .leading, spacing: 4) {
-                Text(row.title.displayTitle(in: titleLanguage)).font(.system(size: 13, weight: .medium)).lineLimit(2)
-                Text(verbatim: "NS\(row.gen) · \(row.currency.price(row.cents, in: titleLanguage))")
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer(minLength: 0)
-            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
-              .background(
-                selected?.id == row.id ? accent.opacity(0.16) : .clear,
-                in: RoundedRectangle(cornerRadius: 6)
-              )
-              .contentShape(Rectangle())
-          }.buttonStyle(.plain)
-          .contextMenu {
-            Button(titleLanguage.text("卡带详情")) { showDetails(row) }
-            Button(titleLanguage.text("编辑卡带")) { editor = .entry(.purchase(row)) }
-            Divider()
-            Button(titleLanguage.text("删除卡带"), role: .destructive) { deletion = row }
+    if visible.isEmpty && !collectionQuery.isEmpty {
+      Text(titleLanguage.text("收藏中没有匹配的卡带")).font(.callout)
+        .foregroundStyle(.secondary).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    } else {
+      SelectedCopyView(selection: library.selection) { selectedIndex in
+        let selectedID = library.rows.indices.contains(selectedIndex) ? library.rows[selectedIndex].id : nil
+        CollectionTable(rows: visible, selectedID: selectedID, parody: parodyCovers,
+                        layout: coverLayout, language: titleLanguage, select: { row in
+          if let index = library.rows.firstIndex(where: { $0.id == row.id }), index != library.selected {
+            library.selected = index
           }
-        }
+        }, details: showDetails, edit: { editor = .entry(.purchase($0)) }, remove: { deletion = $0 })
       }
     }
     Divider()
-    Text(visible.isEmpty ? titleLanguage.text("%d 张", 0) : titleLanguage.text("%d 张 · 合计 %@", visible.count, PurchaseCurrency.totals(for: visible, in: titleLanguage))).font(.callout)
+    Text(visible.isEmpty ? titleLanguage.text("%d 张", 0) : titleLanguage.text("%d 张 · 合计 %@", visible.count, totals)).font(.callout)
       .monospacedDigit()
 
   }
 
-  private func collectionShelf(_ ordered: [CopyRecord]) -> some View {
+  private func collectionShelf(_ ordered: [CopyRecord], selected: CopyRecord?) -> some View {
     let index = ordered.firstIndex(where: { $0.id == selected?.id }) ?? 0
     return VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(titleLanguage.text("我的陈列架")).font(.title.bold())
-        Spacer()
-        Toggle(titleLanguage.text("同人封面"), isOn: $parodyCovers)
-          .toggleStyle(.switch)
-          .controlSize(.small)
-          .help(titleLanguage.text("查看已重绘的同人封面，其他游戏展示原版"))
-      }
+      Text(titleLanguage.text("我的陈列架")).font(.title.bold())
       Shelf(
-        rows: ordered, selected: index, parody: parodyCovers, coverLayout: coverLayout, language: titleLanguage, pick: { selectFromShelf($0, in: ordered) },
-        detail: { if let selected { showDetails(selected) } }
+        rows: ordered, selected: index, parody: parodyCovers, coverLayout: coverLayout, language: titleLanguage, dark: appearance == .dark, pick: { selectFromShelf($0, in: ordered) },
+        detail: { if let current = self.selected { showDetails(current) } }
       )
-      .background(
-        RadialGradient(
-          colors: appearance == .dark ? [Color(white: 0.16), Color(white: 0.048)]
-                                      : [Color(white: 0.985), Color(white: 0.86)], center: .center, startRadius: 30,
-          endRadius: 500)
-      )
-      .clipShape(RoundedRectangle(cornerRadius: 12))
-      .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.10)))
       .overlay {
         if library.rows.isEmpty {
           VStack(spacing: 12) {
@@ -448,6 +480,11 @@ private struct EntryForm: View {
     self.action = action
     self.onSave = onSave
     switch action {
+    case .timeline(let entry):
+      _gameID = State(initialValue: entry.game)
+      _gen = State(initialValue: entry.generation)
+      _region = State(initialValue: CardRegion(rawValue: entry.region))
+      _showingPicker = State(initialValue: false)
     case .purchase(let r?):
       _gameID = State(initialValue: r.game)
       _gen = State(initialValue: r.gen)
