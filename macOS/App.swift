@@ -1,0 +1,763 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+private let accent = Color(red: 1, green: 0.34, blue: 0.31)
+
+private struct SettingsActionKey: FocusedValueKey { typealias Value = () -> Void }
+
+extension FocusedValues {
+  fileprivate var showVaultSettings: (() -> Void)? {
+    get { self[SettingsActionKey.self] }
+    set { self[SettingsActionKey.self] = newValue }
+  }
+}
+
+@main
+struct NSVaultApp: App {
+  @StateObject private var library = Library()
+  @FocusedValue(\.showVaultSettings) private var showSettings
+  @AppStorage("gameTitleLanguage") private var language: GameTitleLanguage = .simplified
+  var body: some Scene {
+    Window(Text(verbatim: language.text("卡带收藏室")), id: "library") {
+      LibraryWindow(library: library)
+        .environment(\.locale, Locale(identifier: language.rawValue))
+        .frame(minWidth: 800, minHeight: 540)
+    }
+    .defaultSize(width: 1080, height: 675)
+    .commands {
+      CommandGroup(replacing: .newItem) {}
+      CommandGroup(replacing: .appSettings) {
+        Button(language.text("设置") + "…") { showSettings?() }
+          .disabled(showSettings == nil)
+          .keyboardShortcut(",", modifiers: .command)
+      }
+    }
+  }
+}
+
+private enum EntryAction {
+  case purchase(CopyRecord?), wish(WishRecord?), acquire(WishRecord)
+
+  var titleKey: String {
+    switch self {
+    case .purchase(nil): return "添加卡带"
+    case .purchase: return "编辑卡带"
+    case .wish(nil): return "添加心愿"
+    case .wish: return "编辑心愿"
+    case .acquire: return "已入手，转入收藏"
+    }
+  }
+  var existingID: UUID? {
+    switch self {
+    case .purchase(let row): return row?.id
+    case .wish(let wish): return wish?.id
+    case .acquire(let wish): return wish.id
+    }
+  }
+  var isWish: Bool { if case .wish = self { return true }; return false }
+}
+
+private enum Editor: Identifiable {
+  case entry(EntryAction), detail(CopyRecord)
+  var id: String {
+    switch self {
+    case .detail(let row): return "detail-" + row.id.uuidString
+    case .entry(let action): return action.titleKey + (action.existingID?.uuidString ?? "")
+    }
+  }
+}
+
+private struct LibraryWindow: View {
+  @ObservedObject var library: Library
+  @AppStorage("collectionSort") private var sort: CollectionSort = .added
+  @AppStorage("collectionSortAscending") private var ascending = true
+  @AppStorage("vaultAppearance") private var appearance: VaultAppearance = .dark
+  @AppStorage("gameTitleLanguage") private var titleLanguage: GameTitleLanguage = .simplified
+  @AppStorage("coverLayout") private var coverLayout: CoverLayout = .overlay
+  @AppStorage("parodyCovers") private var parodyCovers = false
+  @State private var generation = 0
+  @State private var collectionQuery = ""
+  @FocusState private var collectionSearchFocused: Bool
+  @State private var editor: Editor?
+  @State private var settingsShown = false
+  @State private var detailPresented = false
+  @State private var inWishlist = false
+  @State private var wishQuery = ""
+  @State private var wishID: UUID?
+  @State private var wishDeletion: WishRecord?
+  @State private var pending: CollectionFile?
+  @State private var skippedImports = 0
+  @State private var deletion: CopyRecord?
+  var selected: CopyRecord? {
+    library.rows.indices.contains(library.selected) ? library.rows[library.selected] : nil
+  }
+  private func selectFromShelf(_ index: Int, in rows: [CopyRecord]) {
+    guard rows.indices.contains(index), let source = library.rows.firstIndex(where: { $0.id == rows[index].id }),
+          library.selected != source else { return }
+    library.selected = source
+    if editor == nil { ShelfSounds.shared.play(.browse) }
+  }
+
+  private func showDetails(_ row: CopyRecord) {
+    guard editor == nil else { return }
+    detailPresented = true
+    editor = .detail(row)
+    ShelfSounds.shared.play(.open)
+  }
+
+  var body: some View {
+    let found = CatalogSearch.wishlist(library.wishes, query: wishQuery)
+    let wish = found.first(where: { $0.id == wishID }) ?? found.first
+    let ordered = sort.ordered(library.rows, ascending: ascending, language: titleLanguage)
+    ZStack {
+      HSplitView {
+        VStack(alignment: .leading, spacing: 12) {
+          Picker(titleLanguage.text("列表"), selection: $inWishlist) {
+            Text(titleLanguage.text("陈列架")).tag(false)
+            Text(titleLanguage.text("心愿单")).tag(true)
+          }.pickerStyle(.segmented).labelsHidden()
+          if inWishlist {
+            WishIndex(wishes: found, query: $wishQuery, selectedID: wish?.id, language: titleLanguage,
+                      parody: parodyCovers, layout: coverLayout) { wishID = $0.id }
+          } else {
+            collectionIndex(ordered)
+          }
+        }.padding(14).frame(minWidth: 175, idealWidth: 215, maxWidth: 280)
+        if inWishlist {
+          WishPage(wish: wish, searching: !wishQuery.isEmpty, owned: library.rows, language: titleLanguage,
+                   parody: parodyCovers, layout: coverLayout, add: { editor = .entry(.wish(nil)) },
+                   edit: { editor = .entry(.wish($0)) }, acquire: { editor = .entry(.acquire($0)) },
+                   remove: { wishDeletion = $0 })
+        } else {
+          collectionShelf(ordered)
+        }
+      }.opacity(settingsShown ? 0 : 1)
+        .disabled(settingsShown).accessibilityHidden(settingsShown)
+      if settingsShown {
+        ScrollView { PageSettings { settingsShown = false } }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Color(nsColor: .windowBackgroundColor))
+      }
+    }
+    .navigationTitle(Text(verbatim: titleLanguage.text("卡带收藏室")))
+    .preferredColorScheme(appearance.scheme)
+    .focusedSceneValue(\.showVaultSettings, editor == nil ? { settingsShown = true } : nil)
+    .onAppear { ShelfSounds.shared.prepare(); VaultUpdates.shared.start() }
+    .toolbar {
+      ToolbarItem {
+        Button { settingsShown.toggle() } label: { Label(titleLanguage.text("设置"), systemImage: "gearshape") }
+          .help(titleLanguage.text("设置"))
+      }
+      ToolbarItem {
+        Menu {
+          Button(titleLanguage.text("导出收藏备份…")) { export() }
+          Button(titleLanguage.text("导入收藏备份…")) { previewImport() }
+        } label: {
+          Label(titleLanguage.text("备份"), systemImage: "externaldrive")
+        }.help(titleLanguage.text("收藏备份"))
+      }
+      ToolbarItem {
+        Button {
+          editor = .entry(inWishlist ? .wish(nil) : .purchase(nil))
+        } label: {
+          Label(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"), systemImage: "plus")
+        }
+        .disabled(settingsShown).keyboardShortcut("n").help(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"))
+      }
+    }
+    .sheet(item: $editor, onDismiss: {
+      if detailPresented {
+        detailPresented = false
+        ShelfSounds.shared.play(.close)
+      }
+    }) { route in
+      switch route {
+      case .entry(let action):
+        EntryForm(library: library, action: action) { savedID in
+          switch action {
+          case .wish:
+            wishQuery = ""
+            wishID = savedID
+          case .purchase(.some):
+            if generation != 0 && selected?.gen != generation { generation = 0 }
+          default:
+            inWishlist = false
+            generation = 0
+            collectionQuery = ""
+          }
+          editor = nil
+        }
+      case .detail(let row):
+        CopyDetail(row: row, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
+      }
+    }
+    .alert(titleLanguage.text("移除这项心愿？"),
+      isPresented: Binding(get: { wishDeletion != nil }, set: { if !$0 { wishDeletion = nil } }),
+      presenting: wishDeletion
+    ) { wish in
+      Button(titleLanguage.text("取消"), role: .cancel) {}
+      Button(titleLanguage.text("移除心愿"), role: .destructive) {
+        do { try library.removeWish(id: wish.id) } catch { library.message = error.localizedDescription }
+      }
+    } message: { wish in
+      Text(verbatim: wish.title.displayTitle(in: titleLanguage) + " · NS" + String(wish.gen) + " · " + titleLanguage.text(wish.region?.name ?? "地区未记录"))
+    }
+    .alert(titleLanguage.text("删除这张卡带？"),
+      isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+      presenting: deletion
+    ) { row in
+      Button(titleLanguage.text("取消"), role: .cancel) {}
+      Button(titleLanguage.text("删除"), role: .destructive) {
+        do { try library.remove(id: row.id) } catch { library.message = error.localizedDescription }
+      }
+    } message: { row in
+      Text(titleLanguage.text("将从收藏中移除「%@」这张卡带的记录。", row.title.displayTitle(in: titleLanguage)) +
+           "\nNS\(row.gen) · " + titleLanguage.text(row.region?.name ?? "地区未记录") + " · " + row.currency.price(row.cents, in: titleLanguage))
+    }
+    .alert(
+      titleLanguage.text("导入收藏"), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+      presenting: pending
+    ) { incoming in
+      Button(titleLanguage.text("取消"), role: .cancel) {}
+      Button(titleLanguage.text("合并")) {
+        do {
+          try library.merge(incoming)
+          generation = 0
+        } catch { library.message = error.localizedDescription }
+      }.disabled(incoming.rows.isEmpty && incoming.wishes.isEmpty)
+    } message: { incoming in
+      Text(titleLanguage.text("可导入 %d 张卡带和 %d 项心愿。", incoming.rows.count, incoming.wishes.count) +
+           (skippedImports > 0 ? " " + titleLanguage.text("%d 项已存在。", skippedImports) : ""))
+    }
+    .alert(
+      titleLanguage.text("收藏提示"),
+      isPresented: Binding(
+        get: { library.message != nil }, set: { if !$0 { library.message = nil } })
+    ) {
+      Button(titleLanguage.text("好")) { library.message = nil }
+    } message: {
+      Text(library.message ?? "")
+    }
+  }
+  @ViewBuilder private func collectionIndex(_ ordered: [CopyRecord]) -> some View {
+    let visible = CatalogSearch.collection(ordered, query: collectionQuery, generation: generation)
+    HStack(spacing: 6) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+      TextField(titleLanguage.text("搜索我的收藏"), text: $collectionQuery)
+        .textFieldStyle(.plain).focused($collectionSearchFocused)
+        .onExitCommand { collectionQuery = ""; collectionSearchFocused = false }
+      if !collectionQuery.isEmpty {
+        Button { collectionQuery = ""; collectionSearchFocused = true } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        }.buttonStyle(.plain).accessibilityLabel(titleLanguage.text("清除搜索"))
+      }
+    }.padding(.horizontal, 8).frame(height: 28)
+      .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+      .overlay(RoundedRectangle(cornerRadius: 7)
+        .strokeBorder(collectionSearchFocused ? Color.accentColor : .primary.opacity(0.16)))
+    HStack(spacing: 4) {
+      Picker(titleLanguage.text("卡带世代"), selection: $generation) {
+        Text(titleLanguage.text("全部")).tag(0)
+        Text(titleLanguage.text("一代")).tag(1)
+        Text(titleLanguage.text("二代")).tag(2)
+      }.pickerStyle(.segmented).labelsHidden()
+      Spacer(minLength: 0)
+      Menu {
+        Picker(titleLanguage.text("排序"), selection: $sort) {
+          ForEach(CollectionSort.allCases, id: \.self) { key in Text(titleLanguage.text(key.title)).tag(key) }
+        }
+        Divider()
+        Picker(titleLanguage.text("顺序"), selection: $ascending) {
+          Text(titleLanguage.text("升序")).tag(true)
+          Text(titleLanguage.text("降序")).tag(false)
+        }
+      } label: { Label(titleLanguage.text("排序"), systemImage: "arrow.up.arrow.down").labelStyle(.iconOnly) }
+        .menuStyle(.borderlessButton).fixedSize().help(titleLanguage.text("排序") + " · " + titleLanguage.text(sort.title))
+    }
+    ScrollView {
+      LazyVStack(spacing: 3) {
+        if visible.isEmpty && !collectionQuery.isEmpty {
+          Text(titleLanguage.text("收藏中没有匹配的卡带")).font(.callout)
+            .foregroundStyle(.secondary).padding(.vertical, 14)
+        }
+        ForEach(visible) { row in
+          Button {
+            if let i = library.rows.firstIndex(where: { $0.id == row.id }) {
+              library.selected = i
+            }
+          } label: {
+            HStack(spacing: 9) {
+              Image(nsImage: row.artwork(parody: parodyCovers, layout: coverLayout, language: titleLanguage).image).resizable().interpolation(.high).scaledToFit().frame(width: 36, height: 42)
+                .cornerRadius(2)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(row.title.displayTitle(in: titleLanguage)).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                Text(verbatim: "NS\(row.gen) · \(row.currency.price(row.cents, in: titleLanguage))")
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+              Spacer(minLength: 0)
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+              .background(
+                selected?.id == row.id ? accent.opacity(0.16) : .clear,
+                in: RoundedRectangle(cornerRadius: 6)
+              )
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+          .contextMenu {
+            Button(titleLanguage.text("卡带详情")) { showDetails(row) }
+            Button(titleLanguage.text("编辑卡带")) { editor = .entry(.purchase(row)) }
+            Divider()
+            Button(titleLanguage.text("删除卡带"), role: .destructive) { deletion = row }
+          }
+        }
+      }
+    }
+    Divider()
+    Text(visible.isEmpty ? titleLanguage.text("%d 张", 0) : titleLanguage.text("%d 张 · 合计 %@", visible.count, PurchaseCurrency.totals(for: visible, in: titleLanguage))).font(.callout)
+      .monospacedDigit()
+
+  }
+
+  private func collectionShelf(_ ordered: [CopyRecord]) -> some View {
+    let index = ordered.firstIndex(where: { $0.id == selected?.id }) ?? 0
+    return VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .firstTextBaseline) {
+        Text(titleLanguage.text("我的陈列架")).font(.title.bold())
+        Spacer()
+        Toggle(titleLanguage.text("恶搞封面"), isOn: $parodyCovers)
+          .toggleStyle(.switch)
+          .controlSize(.small)
+          .help(titleLanguage.text("查看已重绘的同人封面，其他游戏展示原版"))
+      }
+      Shelf(
+        rows: ordered, selected: index, parody: parodyCovers, coverLayout: coverLayout, language: titleLanguage, pick: { selectFromShelf($0, in: ordered) },
+        detail: { if let selected { showDetails(selected) } }
+      )
+      .background(
+        RadialGradient(
+          colors: appearance == .dark ? [Color(white: 0.16), Color(white: 0.048)]
+                                      : [Color(white: 0.985), Color(white: 0.86)], center: .center, startRadius: 30,
+          endRadius: 500)
+      )
+      .clipShape(RoundedRectangle(cornerRadius: 12))
+      .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.10)))
+      .overlay {
+        if library.rows.isEmpty {
+          VStack(spacing: 12) {
+            Text(titleLanguage.text("收藏为空")).font(.headline).foregroundStyle(.secondary)
+            Button(titleLanguage.text("添加卡带")) { editor = .entry(.purchase(nil)) }
+          }
+        }
+      }
+      .accessibilityLabel(titleLanguage.text("卡带陈列架"))
+      if let row = selected {
+        HStack(alignment: .top) {
+          VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+              Text("\(index+1) / \(library.rows.count)")
+                .font(.caption.monospaced()).foregroundStyle(accent)
+              if parodyCovers && row.title.editions[row.gen]?.hasFanCover(for: row.region) == false {
+                Text(titleLanguage.text("原版封面")).font(.caption).foregroundStyle(.secondary)
+              }
+              Text([row.region?.name, row.title.editions[row.gen]?.type(for: row.region, code: row.printedCode).name]
+                .compactMap { $0 }.map { titleLanguage.text($0) }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+            }.lineLimit(1)
+            Text(row.title.displayTitle(in: titleLanguage)).font(.title2.bold()).lineLimit(2)
+              .help(row.title.displayTitle(in: titleLanguage))
+            if row.title.displayTitle(in: titleLanguage) != row.title.english {
+              Text(row.title.english).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
+          Spacer()
+          VStack(alignment: .trailing) {
+            Text(titleLanguage.text("入手价")).font(.caption).foregroundStyle(.secondary)
+            Text(row.currency.price(row.cents, in: titleLanguage)).font(.title3.monospacedDigit())
+          }
+        }.frame(height: 84, alignment: .top)
+        HStack {
+          Button(titleLanguage.text("卡带详情")) { showDetails(row) }
+          Button(titleLanguage.text("编辑")) { editor = .entry(.purchase(row)) }
+          Button(role: .destructive) { deletion = row } label: { Image(systemName: "trash") }
+            .help(titleLanguage.text("删除卡带")).accessibilityLabel(titleLanguage.text("删除卡带"))
+          Spacer()
+          Button {
+            selectFromShelf(index - 1, in: ordered)
+          } label: {
+            Image(systemName: "chevron.left")
+          }.disabled(index == 0).accessibilityLabel(titleLanguage.text("上一张"))
+          Button {
+            selectFromShelf(index + 1, in: ordered)
+          } label: {
+            Image(systemName: "chevron.right")
+          }.disabled(index + 1 == ordered.count).accessibilityLabel(titleLanguage.text("下一张"))
+        }
+      }
+    }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  func export() {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = titleLanguage.text("卡带收藏室") + ".json"
+    if panel.runModal() == .OK, let url = panel.url {
+      do { try Library.write(library.rows, to: url, wishes: library.wishes) } catch {
+        library.message = error.localizedDescription
+      }
+    }
+  }
+  func previewImport() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    if panel.runModal() == .OK, let url = panel.url {
+      do {
+        let backup = try Library.document(url)
+        let fresh = library.additions(from: backup)
+        skippedImports = backup.rows.count + backup.wishes.count - fresh.rows.count - fresh.wishes.count
+        pending = fresh
+      } catch { library.message = error.localizedDescription }
+    }
+  }
+}
+
+private struct EntryForm: View {
+  @ObservedObject var library: Library
+  let action: EntryAction
+  let onSave: (UUID) -> Void
+  @Environment(\.dismiss) var dismiss
+  @State private var query = ""
+  @State private var filters = Set<Int>()
+  @State private var results: [Game] = []
+  @State private var completedSearch: SearchInput?
+  @State private var sharedTitles = Set<String>()
+  @AppStorage("gameTitleLanguage") private var titleLanguage: GameTitleLanguage = .simplified
+  @AppStorage("coverLayout") private var coverLayout: CoverLayout = .overlay
+  @State private var previewFanCover = false
+  @State private var showingPicker = true
+  private var isSearching: Bool { action.existingID == nil && showingPicker }
+  @FocusState private var searchFocused: Bool
+  @State private var gameID: String?
+  @State private var gen: Int?
+  @State private var region: CardRegion?
+  @State private var printedCode = ""
+  @State private var correcting = false
+  @State private var chosenCurrency: PurchaseCurrency?
+  @State private var amount = ""
+  @State private var hasDate = false
+  @State private var date = Date()
+  @State private var source = ""
+  @State private var note = ""
+  @State private var failure = ""
+  private static let dateFormat: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f
+  }()
+  init(library: Library, action: EntryAction, onSave: @escaping (UUID) -> Void) {
+    self.library = library
+    self.action = action
+    self.onSave = onSave
+    switch action {
+    case .purchase(let r?):
+      _gameID = State(initialValue: r.game)
+      _gen = State(initialValue: r.gen)
+      _region = State(initialValue: r.region)
+      _printedCode = State(initialValue: r.printedCode ?? "")
+      _correcting = State(initialValue: r.printedCode != nil)
+      _chosenCurrency = State(initialValue: r.currency)
+      _amount = State(initialValue: r.currency.inputText(r.cents))
+      _source = State(initialValue: r.source)
+      _note = State(initialValue: r.note)
+      if let d = Self.dateFormat.date(from: r.acquired) {
+        _date = State(initialValue: d)
+        _hasDate = State(initialValue: true)
+      }
+    case .wish(let w?), .acquire(let w):
+      _gameID = State(initialValue: w.game)
+      _gen = State(initialValue: w.gen)
+      _region = State(initialValue: w.region)
+      if action.isWish || w.targetCents != nil { _chosenCurrency = State(initialValue: w.currency) }
+      if action.isWish, let target = w.targetCents { _amount = State(initialValue: w.currency.inputText(target)) }
+    default: break
+    }
+  }
+  var game: Game? { gameID.flatMap { Game.byID[$0] } }
+  var actualCode: String? {
+    let value = printedCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    return value.isEmpty ? nil : value
+  }
+  var validCode: Bool {
+    guard let code = actualCode else { return true }
+    let pattern = gen == 1 ? #"^L[A-D]-[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{3,4}$"# : #"^L[BNP]-[A-Z0-9]{5}-[A-Z0-9]{3,4}-[A-Z0-9]$"#
+    return code.range(of: pattern, options: .regularExpression) != nil
+  }
+  private var currency: PurchaseCurrency { chosenCurrency ?? .preferred(for: titleLanguage) }
+  private var cents: Int? { currency.parse(amount) }
+  private var amountIsEmpty: Bool { amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private func choose(_ choice: Game) {
+    let candidates = choice.editions.keys.filter { filters.isEmpty || filters.contains($0) }
+    if gameID != choice.id {
+      amount = ""
+      hasDate = false
+      date = Date()
+      source = ""
+      note = ""
+      region = nil
+      printedCode = ""
+      correcting = false
+      gen = candidates.count == 1 ? candidates.first : nil
+    } else if candidates.count == 1 && gen != candidates.first {
+      gen = candidates.first
+      region = nil
+      printedCode = ""
+    }
+    failure = ""
+    searchFocused = false
+    gameID = choice.id
+    showingPicker = false
+  }
+
+  private struct SearchInput: Equatable {
+    let query: String
+    let filters: Set<Int>
+    let language: GameTitleLanguage
+  }
+  private var searchInput: SearchInput { SearchInput(query: query, filters: filters, language: titleLanguage) }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .firstTextBaseline) {
+        Text(titleLanguage.text(isSearching ? "选择游戏" : action.titleKey)).font(.title2.bold())
+        Spacer()
+        if isSearching {
+          if completedSearch == searchInput {
+            Text(titleLanguage.text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "按名称排序 · %d 款" : "按匹配程度 · %d 款", results.count))
+              .font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
+      if isSearching {
+        HStack(spacing: 8) {
+          HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(titleLanguage.text("搜索游戏名或简称"), text: $query).textFieldStyle(.plain).focused($searchFocused)
+            if !query.isEmpty {
+              Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(titleLanguage.text("清除搜索"))
+            }
+          }
+          .padding(.horizontal, 9).frame(height: 32)
+          .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+          .overlay(RoundedRectangle(cornerRadius: 7).stroke(searchFocused ? Color.accentColor : .primary.opacity(0.15)))
+          ForEach([1, 2], id: \.self) { n in
+            Button {
+              if filters.contains(n) { filters.remove(n) } else { filters.insert(n) }
+            } label: {
+              GenerationBadge(n: n, active: filters.contains(n), isFilter: true)
+            }
+            .buttonStyle(.plain).accessibilityLabel(titleLanguage.text("筛选 NS%d", n))
+            .accessibilityValue(titleLanguage.text(filters.contains(n) ? "已勾选" : "未勾选"))
+            .help(titleLanguage.text("筛选 NS%d", n))
+          }
+        }
+        .onAppear { searchFocused = true }
+        .task(id: searchInput) {
+          let input = searchInput
+          if !input.query.isEmpty { try? await Task.sleep(nanoseconds: 65_000_000) }
+          guard !Task.isCancelled else { return }
+          let (matches, repeated) = await Task.detached(priority: .userInitiated) {
+            let matches = CatalogSearch.find(input.query, generations: input.filters, language: input.language)
+            var seen = Set<String>(), repeated = Set<String>()
+            for game in matches {
+              let title = game.displayTitle(in: input.language)
+              if !seen.insert(title).inserted { repeated.insert(title) }
+            }
+            return (matches, repeated)
+          }.value
+          guard !Task.isCancelled, input == searchInput else { return }
+          results = matches
+          sharedTitles = repeated
+          completedSearch = input
+        }
+        ScrollView {
+          LazyVStack(spacing: 2) {
+            ForEach(completedSearch == searchInput ? results : []) { g in
+              Button { choose(g) } label: {
+                HStack(spacing: 6) {
+                  let title = g.displayTitle(in: titleLanguage)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(title).lineLimit(2)
+                    if sharedTitles.contains(title) && title != g.english {
+                      Text(g.english).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                  }.multilineTextAlignment(.leading)
+                  ForEach(g.editions.keys.sorted(), id: \.self) { n in GenerationBadge(n: n) }
+                  Spacer(minLength: 2)
+                  if gameID == g.id { Image(systemName: "checkmark").foregroundStyle(accent) }
+                }.padding(.horizontal, 7).padding(.vertical, 5)
+                 .background(gameID == g.id ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                 .contentShape(Rectangle())
+              }.buttonStyle(.plain)
+            }
+            if completedSearch != searchInput { ProgressView().controlSize(.small).padding() }
+            else if results.isEmpty { Text(titleLanguage.text("没有匹配的实体卡，试试其他名称或世代。")).foregroundStyle(.secondary).padding(12) }
+          }
+        }.id(query + "/" + filters.sorted().map(String.init).joined()).frame(height: 256)
+      } else if let game {
+        HStack {
+          Text(game.displayTitle(in: titleLanguage)).font(.headline)
+          Spacer()
+          if action.existingID == nil {
+            Button(titleLanguage.text("返回选游戏")) { showingPicker = true }
+          }
+        }
+        HStack {
+          Text(titleLanguage.text("卡带世代"))
+          ForEach(game.editions.keys.sorted(), id: \.self) { n in
+            Button("NS\(n)") { if gen != n { printedCode = ""; region = nil }; gen = n }
+              .buttonStyle(.borderedProminent).tint(gen == n ? accent : Color.gray.opacity(0.4))
+          }
+          if let generation = gen ?? game.editions.keys.sorted().first,
+             game.editions[generation]?.hasFanCover(for: region) == true {
+            Spacer()
+            Button(titleLanguage.text("预览同人封面")) { previewFanCover = true }
+              .popover(isPresented: $previewFanCover) {
+                let sample = CopyRecord(game: game.id, gen: generation, cents: 0, region: region)
+                HStack(spacing: 14) {
+                  ForEach([false, true], id: \.self) { fan in
+                    VStack(spacing: 8) {
+                      Image(nsImage: sample.artwork(parody: fan, layout: coverLayout, language: titleLanguage).image).resizable()
+                        .interpolation(.high).scaledToFit().frame(width: 165, height: 244)
+                      Text(titleLanguage.text(fan ? "同人封面" : "原版封面")).font(.caption)
+                    }
+                  }
+                }.padding(16)
+              }
+          }
+        }
+        if let gen, let edition = game.editions[gen] {
+          Picker(titleLanguage.text("卡带地区"), selection: $region) {
+            Text(titleLanguage.text("其他／未记录")).tag(nil as CardRegion?)
+            ForEach(CardRegion.allCases, id: \.self) { market in
+              Text(titleLanguage.text(market.name)).tag(Optional(market))
+            }
+          }
+          .onChange(of: region) { _ in printedCode = "" }
+          if !action.isWish {
+            HStack {
+              Text(titleLanguage.text(edition.type(for: region, code: actualCode).name))
+              if let package = edition.regionalPresentation(for: region)?.package {
+                Text(titleLanguage.text(package))
+              }
+              Spacer()
+              Text(actualCode ?? edition.label(for: region)).font(.system(.caption, design: .monospaced))
+            }.foregroundStyle(.secondary)
+            if region != nil && edition.pressings(for: region).isEmpty {
+              Text(titleLanguage.text("该地区暂无发行记录，可按手中实卡填写。")).font(.caption).foregroundStyle(.secondary)
+            } else if actualCode == nil && edition.label(for: region).contains("XXXXX") {
+              Text(titleLanguage.text("X 表示待确认的编号。")).font(.caption).foregroundStyle(.secondary)
+            }
+            let codes = Set(edition.pressings(for: region).compactMap(\.code)).sorted()
+            if codes.count > 1 {
+              Menu(titleLanguage.text("选取已收录的卡面编号")) {
+                ForEach(codes, id: \.self) { code in
+                  Button(code) { printedCode = code }
+                }
+              }
+            }
+            DisclosureGroup(titleLanguage.text("按实卡校正编号"), isExpanded: $correcting) {
+              TextField(titleLanguage.text("输入卡面完整编号"), text: $printedCode)
+                .textFieldStyle(.roundedBorder)
+              if !validCode { Text(titleLanguage.text("请按卡面格式填写完整编号。")).font(.caption).foregroundStyle(.red) }
+            }.font(.caption)
+          }
+        }
+        if !action.isWish, action.existingID == nil, let gen,
+          let last = library.rows.last(where: { $0.game == game.id && $0.gen == gen && $0.region == region })
+        {
+          Text(titleLanguage.text("已收藏这个版本，上次入手 %@。可再记录一张。", last.currency.price(last.cents, in: titleLanguage))).font(.caption).foregroundStyle(
+            .secondary)
+        }
+        if case .acquire(let wish) = action, let target = wish.targetCents {
+          LabeledContent(titleLanguage.text("目标价"), value: wish.currency.price(target, in: titleLanguage))
+            .foregroundStyle(.secondary)
+        }
+        LabeledContent(titleLanguage.text(action.isWish ? "目标价（选填）" : "入手价")) {
+          HStack(spacing: 8) {
+            Picker(titleLanguage.text("币种"), selection: Binding(get: { currency }, set: { chosenCurrency = $0 })) {
+              ForEach(PurchaseCurrency.allCases, id: \.self) { option in
+                Text(verbatim: option.label(in: titleLanguage)).tag(option)
+              }
+            }.labelsHidden().fixedSize()
+            TextField(action.isWish ? titleLanguage.text("选填") : (currency.wholeUnits ? "0" : "0.00"), text: $amount).frame(width: 110)
+              .accessibilityLabel(titleLanguage.text(action.isWish ? "目标价" : "入手价"))
+          }
+        }
+        if !amountIsEmpty && cents == nil {
+          Text(titleLanguage.text(currency.wholeUnits ? "请输入整数金额。" : "请输入有效金额，最多两位小数。"))
+            .font(.caption).foregroundStyle(.red)
+        }
+        if !action.isWish {
+          PurchaseDateField(hasDate: $hasDate, date: $date, language: titleLanguage)
+          TextField(titleLanguage.text("购买渠道（选填）"), text: $source)
+          TextField(titleLanguage.text("备注（选填）"), text: $note, axis: .vertical).lineLimit(1...3)
+        }
+      }
+      if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
+      HStack {
+        Spacer()
+        Button(titleLanguage.text("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+        if !isSearching {
+          Button(titleLanguage.text("保存"), action: save)
+            .keyboardShortcut(.defaultAction)
+            .disabled(game == nil || gen == nil || !(cents != nil || (action.isWish && amountIsEmpty)) || !validCode)
+
+        }
+      }
+    }.textFieldStyle(.roundedBorder).padding(24).frame(width: 560)
+  }
+  private func save() {
+    guard let gameID, let gen else { return }
+    do {
+      if case .wish(let original) = action {
+        guard amountIsEmpty || cents != nil else { return }
+        let wish = WishRecord(id: original?.id ?? UUID(), game: gameID, gen: gen, region: region,
+                              targetCents: cents, currency: currency)
+        try library.saveWish(wish)
+        onSave(wish.id)
+        return
+      }
+      guard let cents else { return }
+      let row = CopyRecord(id: action.existingID ?? UUID(), game: gameID, gen: gen, cents: cents,
+                           currency: currency, region: region, printedCode: actualCode,
+                           acquired: hasDate ? Self.dateFormat.string(from: date) : "", source: source, note: note)
+      if case .acquire(let wish) = action {
+        try library.acquire(wish, as: row)
+      } else {
+        try library.save(row)
+      }
+      onSave(row.id)
+    } catch { failure = error.localizedDescription }
+  }
+
+}
+
+private struct GenerationBadge: View {
+  let n: Int
+  var active = true
+  var isFilter = false
+  @Environment(\.colorScheme) private var scheme
+  var body: some View {
+    let darkInk = n == 1 ? Color(red: 0.39, green: 0.81, blue: 0.95) : Color(red: 1, green: 0.63, blue: 0.46)
+    let lightInk = n == 1 ? Color(red: 0.02, green: 0.37, blue: 0.53) : Color(red: 0.64, green: 0.23, blue: 0.09)
+    let color = scheme == .light ? lightInk : darkInk
+    HStack(spacing: 4) {
+      if isFilter { Image(systemName: active ? "checkmark.circle.fill" : "circle").font(.caption2) }
+      Text("NS\(n)").font(.system(size: isFilter ? 12 : 10, weight: .semibold, design: .rounded))
+    }
+    .foregroundStyle(color)
+    .padding(.horizontal, isFilter ? 9 : 5)
+    .frame(height: isFilter ? 32 : 17)
+    .background(color.opacity(active ? 0.17 : 0.035), in: RoundedRectangle(cornerRadius: isFilter ? 7 : 4))
+    .overlay(RoundedRectangle(cornerRadius: isFilter ? 7 : 4).stroke(color.opacity(active ? 0.6 : 0.28)))
+  }
+}

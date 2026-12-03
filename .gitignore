@@ -1,0 +1,19 @@
+.DS_Store
+__pycache__/
+*.pyc
+.build/
+*.app/
+*.dSYM/
+*.p12
+*.pem
+.env
+.env.*
+collection.json
+# Optional local media and catalog
+/assets/
+/artwork/
+/catalog/art/
+/catalog/fan-art/
+/catalog/stamps/
+/catalog/*.json
+/macOS/NSVault.icns

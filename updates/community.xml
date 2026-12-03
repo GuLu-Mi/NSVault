@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>NS Vault Community</title>
+    <link>https://github.com/GuLu-Mi/NSVault/releases</link>
+    <description>Stable macOS updates for NS Vault</description>
+  </channel>
+</rss>

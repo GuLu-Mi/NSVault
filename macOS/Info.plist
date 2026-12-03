@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
+	<key>CFBundleDisplayName</key>
+	<string>卡带收藏室</string>
+	<key>CFBundleExecutable</key>
+	<string>NSVault</string>
+	<key>CFBundleIconFile</key>
+	<string>CartridgeShelf.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.nsvault.collection</string>
+	<key>CFBundleName</key>
+	<string>NS Vault</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.55</string>
+	<key>CFBundleVersion</key>
+	<string>57</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/GuLu-Mi/NSVault/main/updates/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>7gr/Z49s/GCGCxeJIPMM4kmsS1pcDn59BDf9ebAE72w=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+</dict>
+</plist>
