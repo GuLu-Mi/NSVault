@@ -262,17 +262,7 @@ private struct LibraryWindow: View {
         Text(titleLanguage.text("二代")).tag(2)
       }.pickerStyle(.segmented).labelsHidden()
       Spacer(minLength: 0)
-      Menu {
-        Picker(titleLanguage.text("排序"), selection: $sort) {
-          ForEach(CollectionSort.allCases, id: \.self) { key in Text(titleLanguage.text(key.title)).tag(key) }
-        }
-        Divider()
-        Picker(titleLanguage.text("顺序"), selection: $ascending) {
-          Text(titleLanguage.text("升序")).tag(true)
-          Text(titleLanguage.text("降序")).tag(false)
-        }
-      } label: { Label(titleLanguage.text("排序"), systemImage: "arrow.up.arrow.down").labelStyle(.iconOnly) }
-        .menuStyle(.borderlessButton).fixedSize().help(titleLanguage.text("排序") + " · " + titleLanguage.text(sort.title))
+      CollectionSortPicker(sort: $sort, ascending: $ascending, language: titleLanguage)
     }
     ScrollView {
       LazyVStack(spacing: 3) {
@@ -323,7 +313,7 @@ private struct LibraryWindow: View {
       HStack(alignment: .firstTextBaseline) {
         Text(titleLanguage.text("我的陈列架")).font(.title.bold())
         Spacer()
-        Toggle(titleLanguage.text("恶搞封面"), isOn: $parodyCovers)
+        Toggle(titleLanguage.text("同人封面"), isOn: $parodyCovers)
           .toggleStyle(.switch)
           .controlSize(.small)
           .help(titleLanguage.text("查看已重绘的同人封面，其他游戏展示原版"))

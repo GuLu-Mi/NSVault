@@ -8,7 +8,6 @@
 "二代" = "NS2";
 "%d 张 · 合计 %@" = "%d in collection · Total %@";
 "我的陈列架" = "My shelf";
-"恶搞封面" = "Fan covers";
 "查看已重绘的同人封面，其他游戏展示原版" = "Show fan art where available";
 "卡带陈列架" = "Cartridge shelf";
 "原版封面" = "Original cover";
@@ -143,12 +142,11 @@
 "价格（按币种）" = "Price (by currency)";
 "购买时间" = "Purchase date";
 "名称" = "Name";
-"顺序" = "Order";
-"升序" = "Ascending";
-"降序" = "Descending";
 "版本" = "Version";
 "正在检测更新…" = "Checking for updates…";
 "已是最新版本" = "You’re up to date";
 "暂时无法检测更新，请重试。" = "Could not check for updates. Try again.";
 "更新至 %@" = "Update to %@";
 "检测更新" = "Check for updates";
+"升序" = "Ascending";
+"降序" = "Descending";

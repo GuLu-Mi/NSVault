@@ -161,7 +161,7 @@ final class Library: ObservableObject {
   }
   init(
     file: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent(Bundle.main.bundleIdentifier == "org.gulumi.nsvault.community" ? "NSVaultCommunity/collection.json" : "NSVault/collection.json")
+      .appendingPathComponent("NSVault/collection.json")
   ) {
     self.file = file
     if FileManager.default.fileExists(atPath: file.path) {

@@ -16,4 +16,7 @@ collection.json
 /catalog/fan-art/
 /catalog/stamps/
 /catalog/*.json
-/macOS/NSVault.icns
+!/catalog/games.json
+!/catalog/content-bounds.json
+!/catalog/fan-titles.json
+!/catalog/art-sources.json
