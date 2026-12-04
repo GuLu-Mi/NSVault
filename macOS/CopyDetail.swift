@@ -54,11 +54,19 @@ struct CopyDetail: View {
                 Text(language.text(package)).font(.callout).foregroundStyle(.secondary).padding(.top, 4)
               }
             }
+            if let name = row.physicalEdition {
+              Label(name, systemImage: "shippingbox").font(.callout).padding(.top, 6)
+                .accessibilityLabel(language.text("实体版本") + " " + name)
+            }
             Divider().padding(.vertical, 20)
             Text(language.text("入手价")).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-              Text(row.currency.amount(row.cents, in: language)).font(.system(size: 36, weight: .semibold, design: .rounded)).monospacedDigit()
-              Text(verbatim: row.currency.rawValue).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+              if row.paidUnrecorded == true {
+                Text(language.text("价格未记录")).font(.headline).foregroundStyle(.secondary)
+              } else {
+                Text(row.currency.amount(row.cents, in: language)).font(.system(size: 36, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text(verbatim: row.currency.rawValue).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+              }
             }.padding(.top, 2).padding(.bottom, 14)
             metadata("目标价", row.targetPrice.map { $0.currency.price($0.cents, in: language) } ?? "", icon: "scope")
             Divider().padding(.vertical, 9)

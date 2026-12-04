@@ -179,7 +179,7 @@ private final class CollectionCell: NSTableCellView {
 
     init(_ item: CopyRecord, language: GameTitleLanguage, parody: Bool, layout: CoverLayout) {
       name = item.title.displayTitle(in: language)
-      price = "NS\(item.gen) · \(item.currency.price(item.cents, in: language))"
+      price = ["NS\(item.gen)", item.physicalEdition, item.price(in: language)].compactMap { $0 }.joined(separator: " · ")
       artwork = item.artwork(parody: parody, layout: layout, language: language)
     }
   }

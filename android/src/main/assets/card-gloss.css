@@ -1,0 +1,12 @@
+/* Same 192 × 144 striped highlight and footprint as the Mac shelf. */
+vault-face.gloss-face {position:relative}
+vault-face.gloss-face::after {
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:url("./card-gloss.png") no-repeat var(--gloss-position, 50% 50%) / 68% 44%;
+  mask:var(--gloss-mask) center / 100% 100% no-repeat;
+  transition:opacity 110ms ease-out;
+}
+vault-face.gloss-lit::after {opacity:1;transition-duration:70ms}
+@media (prefers-reduced-motion:reduce) {
+  vault-face.gloss-face::after {transition:none}
+}

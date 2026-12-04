@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN" data-locale-file="./library/locales.json" data-default-language="zh-Hans">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NS Vault · 卡带收藏室</title></head>
+<body>
+<header class="toolbar">
+ <strong class="brand">卡带收藏室</strong>
+ <div class="tools">
+  <label class="toggle"><input id="fan" type="checkbox" role="switch"><span class="switch-track" aria-hidden="true"></span>同人封面</label>
+  <button id="timelineOpen">发售时间线</button>
+  <button id="settingsOpen" aria-haspopup="dialog">设置</button>
+  <button id="addCard">添加卡带</button>
+ </div><input id="backupFile" type="file" accept=".json,application/json" hidden>
+</header>
+<main>
+ <aside>
+  <nav class="segments" aria-label="收藏视图"><a id="shelfTab" href="?">陈列架</a><a id="wishTab" href="?tab=wish">心愿单</a></nav>
+  <input id="search" type="search" placeholder="搜索我的收藏" aria-label="搜索卡带">
+  <div id="indexTools"><div class="segments" id="genFilter"></div><button id="sortToggle" popovertarget="sortMenu" aria-label="排序">↑↓</button></div>
+  <div id="sortMenu" popover></div>
+  <p id="empty" hidden>无匹配结果</p><nav id="list" aria-label="收藏索引"></nav>
+  <button id="catalogSearch" hidden>在全部游戏中搜索</button><footer id="collectionSummary"></footer>
+ </aside>
+ <section class="shelf-column">
+  <h1 id="shelfTitle">我的陈列架</h1>
+  <div id="shelf" tabindex="0" aria-label="卡带陈列架，左右键切换，回车查看详情"><div id="cards"></div></div>
+  <div class="caption"><div><small id="counter"></small><h2 id="title"></h2><p id="english"></p></div>
+   <div id="pricePanel" hidden><small id="priceLabel"></small><strong id="price"></strong></div></div>
+  <div class="shelf-actions"><div class="actions"><button id="open">卡带详情</button><button id="editRow">编辑</button><button id="removeRow">删除</button></div><div class="actions"><button id="prev" aria-label="上一张">‹</button><button id="next" aria-label="下一张">›</button></div></div>
+ </section>
+ <section id="wishPage" hidden><h1>心愿单</h1><div id="wishContent"></div></section>
+</main>
+<section id="timeline" hidden aria-labelledby="timelineTitle">
+ <div class="timeline-heading"><div class="actions"><button id="timelineBack">返回</button><h1 id="timelineTitle">发售时间线</h1></div>
+ <div class="actions"><input type="search" id="releaseSearch" placeholder="搜索游戏名或简称" autocomplete="off"><button id="timelineMarket" class="picker" type="button"></button><div class="segments" id="timelineGen"></div></div></div>
+ <div id="releaseResults" hidden></div><div id="timeBoard"><div id="timeControls"><b id="timeRange"></b><div class="actions"><button id="today">今天</button><button id="zoomOut" aria-label="缩小">−</button><input id="zoom" type="range" min="0" max="100" aria-label="缩放"><button id="zoomIn" aria-label="放大">＋</button><button id="allTime">全览</button></div></div><div id="track" tabindex="0" aria-label="发售时间线"></div><input id="overview" type="range" aria-label="平移"></div>
+ <section id="timeSelection"></section><dialog id="dateGroup" class="sheet"><div class="sheet-header"><h2 id="groupTitle"></h2><button class="dismiss" aria-label="关闭">×</button></div><div id="groupItems" class="game-list"></div></dialog>
+ <div id="timeChoices" class="choice-popup" popover="manual" role="listbox" tabindex="-1"></div>
+</section>
+<dialog id="cartridge" aria-labelledby="detail-title">
+ <button id="close" aria-label="关闭详情" autofocus>×</button>
+ <div class="detail"><div class="model-pane"><strong>卡带详情</strong>
+  <div id="viewer" tabindex="0" aria-label="3D 卡带，移动鼠标或使用方向键旋转，双击复位"><span id="status" role="status"></span></div>
+  <span id="modelCode"></span></div>
+ <div class="info"><div class="metadata"><small id="generation"></small><span id="region"></span></div>
+  <h2 id="detail-title"></h2><p id="detail-english"></p><dl><dt>卡带编号</dt><dd id="serial"></dd><dt id="moneyLabel" hidden></dt><dd id="moneyValue" hidden></dd></dl><div id="detailFields"></div></div></div>
+</dialog>
+<dialog id="settings" aria-labelledby="settingsTitle" class="sheet">
+ <div class="sheet-header"><h2 id="settingsTitle">设置</h2><button type="button" class="dismiss" aria-label="关闭设置">×</button></div>
+ <h3>外观</h3>
+ <div class="settings-group"><div class="setting-row"><span>外观模式</span><div class="choices" id="appearanceChoices"></div></div><fieldset class="setting-row"><legend class="sr-only">封面显示</legend>
+  <span>封面显示</span><div class="choices"><label><input type="radio" name="layout" value="crop"><span>平铺</span></label><label><input type="radio" name="layout" value="overlay" checked><span>蒙层</span></label></div>
+ </fieldset></div>
+ <h3>语言</h3><div class="settings-group setting-row"><span>应用语言</span><button id="language" class="picker"></button></div>
+ <h3>声音</h3><div class="settings-group"><label class="setting-row"><span>操作音效</span><input type="checkbox" id="sounds"></label><div class="backup-actions" id="soundChoices" hidden></div><input id="soundFile" type="file" accept="audio/*" hidden></div>
+ <div id="settingsChoices" class="choice-popup" popover="manual" role="listbox" tabindex="-1"></div>
+ <h3>收藏备份</h3><div class="settings-group backup-actions"><button id="import">导入收藏备份…</button><button id="export">导出收藏备份…</button></div>
+ <h3>版本</h3><div class="settings-group">
+  <div class="setting-row"><div><b>NS Vault <span id="appVersion"></span></b><small id="updateNote" role="status"></small></div><button type="button" id="checkUpdate">检测更新</button></div>
+  <a class="project-link" href="https://github.com/GuLu-Mi/NSVault">
+    <span class="project-copy"><span>项目主页</span><small>https://github.com/GuLu-Mi/NSVault</small></span>
+    <span aria-hidden="true">↗</span>
+  </a>
+ </div>
+</dialog>
+<dialog id="updatePrompt" class="sheet" aria-labelledby="newVersion"><h2 id="newVersion"></h2><div class="actions"><button type="button" class="dismiss-update">稍后</button><button type="button" id="installUpdate">更新安装</button></div></dialog>
+<dialog id="editor" class="sheet" aria-labelledby="editorTitle"><form>
+ <div class="sheet-header"><h2 id="editorTitle"></h2><button type="button" class="dismiss" aria-label="关闭表单">×</button></div>
+ <section id="gamePicker">
+  <label class="field-label" for="find">选择游戏</label><input id="find" type="search" placeholder="搜索游戏、别名或卡号" autocomplete="off">
+  <div id="addGen" class="segments"></div><div class="game-list"><div id="gameResults"></div><p id="noGames" hidden>无匹配结果</p><button type="button" id="moreGames">显示更多</button></div>
+ </section>
+ <section id="recordFields" hidden>
+  <div class="chosen-game"><strong id="gameName"></strong><button type="button" id="pickGame">返回选游戏</button></div>
+  <fieldset class="form-row"><legend class="sr-only">卡带世代</legend><span>卡带世代</span><div id="gen" class="choices"></div></fieldset>
+  <div class="form-row"><label id="marketLabel" for="market">卡带地区</label><button id="market" class="picker" type="button" role="combobox" aria-labelledby="marketLabel market" aria-haspopup="listbox" aria-expanded="false"></button></div>
+  <div class="form-row"><label id="amountLabel" for="amount"></label><div class="money-entry">
+    <span id="unitLabel" class="sr-only">币种</span><button id="unit" class="picker" type="button" role="combobox" aria-labelledby="unitLabel unit" aria-haspopup="listbox" aria-expanded="false"></button>
+    <input id="amount" type="number" step="0.01" min="0" placeholder="选填"></div></div>
+  <div class="form-row"><label for="physicalEdition">实体版本</label><div class="edition-entry"><input id="physicalEdition" placeholder="选填"><button type="button" class="picker" id="editionPreset" aria-label="实体版本"></button></div></div>
+  <label class="form-row">卡面编号<input id="printed" list="knownCodes" placeholder="输入卡面完整编号"></label><datalist id="knownCodes"></datalist>
+  <div id="purchaseFields"><div class="form-row"><label for="targetAmount">目标价</label><div class="money-entry"><button id="targetUnit" type="button" class="picker" aria-label="币种"></button><input id="targetAmount" type="number" min="0" step=".01" placeholder="选填"></div></div>
+  <label class="form-row">购买日期<input id="acquired" type="date"></label><label class="form-row">购买渠道<input id="source"></label><label class="form-row">备注<textarea id="note" rows="2"></textarea></label></div>
+  <button id="fanPreview" type="button">预览同人封面</button>
+  <p id="formError" role="alert"></p>
+ </section>
+ <div class="actions"><button id="cancel" type="button">取消</button><button id="saveCard" type="submit">保存</button></div>
+ <div id="pickerMenu" popover="manual" role="listbox" tabindex="-1"></div>
+</form></dialog>
+<dialog id="artPreview" class="sheet"><div class="sheet-header"><h2>预览同人封面</h2><button class="dismiss" aria-label="关闭">×</button></div><div id="previewFace"></div></dialog>
+<dialog id="confirmation" class="sheet"><h2 id="confirmTitle"></h2><p id="confirmBody"></p><form method="dialog" class="actions"><button value="cancel">取消</button><button id="confirmAction" value="ok"></button></form></dialog>
+<script type="module" src="/src/main.js"></script></body></html>

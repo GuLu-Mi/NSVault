@@ -4,7 +4,7 @@ import ImageIO
 
 enum CardRegion: String, Codable, CaseIterable {
   case japan = "JPN", america = "USA", europe = "EUR"
-  case hongKong = "HK", taiwan = "TW", korea = "KOR", asia = "ASI", australia = "AUS", china = "CHN"
+  case hongKong = "HK", taiwan = "TW", hongKongTaiwan = "CHT", korea = "KOR", asia = "ASI", australia = "AUS", china = "CHN"
 
   var name: String {
     switch self {
@@ -13,6 +13,7 @@ enum CardRegion: String, Codable, CaseIterable {
     case .europe: return "欧版"
     case .hongKong: return "港版"
     case .taiwan: return "台版"
+    case .hongKongTaiwan: return "港台版"
     case .korea: return "韩版"
     case .asia: return "亚洲版"
     case .australia: return "澳版"
@@ -61,7 +62,7 @@ struct CardEdition {
 
   var releases: [String: [Pressing]] = [:]
   var presentation: [String: RegionalPresentation] = [:]
-  var catalogCover: String?
+  var physicalEditions: [PhysicalEdition] = []
 
   func regionalPresentation(for region: CardRegion?) -> RegionalPresentation? {
     region.flatMap { presentation[$0.market] }
@@ -122,37 +123,13 @@ struct CardArtwork: Hashable {
   // Coordinates in the 672 × 992 cartridge artwork, measured from the lower left.
   private static let stickerFrame = CGRect(x: 48, y: 203, width: 576, height: 718)
 
-  static func thumbnail(at url: URL, longestSide: Int) -> CGImage? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: longestSide
-    ] as CFDictionary)
-  }
-
-  /// Timeline tiles display the sticker alone. Catalog illustrations are already cropped;
-  /// the original hand-drawn set ships with the whole shell around the same sticker frame.
-  func fanStickerThumbnail() -> NSImage? {
-    guard let caption, resource.hasPrefix("parody-") else { return nil }
-    let key = String(resource.dropFirst(7))
-    let standalone = key.hasPrefix("c1-") || key.hasPrefix("c2-")
-    let url = standalone
-      ? Bundle.main.url(forResource: key, withExtension: "webp", subdirectory: "Catalog/fan-art")
-      : Bundle.main.url(forResource: resource, withExtension: "webp")
-    let width = 144, height = 180
-    guard let url, let image = Self.thumbnail(at: url, longestSide: standalone ? height : 250),
-          let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    let sticker = Self.stickerFrame
-    ctx.scaleBy(x: CGFloat(width) / sticker.width, y: CGFloat(height) / sticker.height)
-    ctx.translateBy(x: -sticker.minX, y: -sticker.minY)
-    ctx.interpolationQuality = .high
-    ctx.draw(image, in: standalone ? sticker : CGRect(x: 0, y: 0, width: 672, height: 992))
-    caption.draw(in: ctx)
-    guard let face = ctx.makeImage() else { return nil }
-    return NSImage(cgImage: face, size: .zero)
+  func stickerThumbnail() -> NSImage? {
+    let rendered = render(thumbnail: true)
+    guard let image = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+    let scale = CGFloat(image.width) / 672
+    let rect = CGRect(x: 48 * scale, y: 71 * scale, width: 576 * scale, height: 718 * scale)
+    guard let sticker = image.cropping(to: rect) else { return nil }
+    return NSImage(cgImage: sticker, size: .zero)
   }
 
   private static let contentBounds: [String: [Int]] = {

@@ -27,12 +27,15 @@ struct WishIndex: View {
           ForEach(wishes) { wish in
             Button { select(wish) } label: {
               HStack(spacing: 9) {
-                Image(nsImage: wish.title.artwork(gen: wish.gen, region: wish.region, parody: parody, layout: layout, language: language).image)
+                Image(nsImage: wish.title.artwork(gen: wish.gen, region: wish.region, printedCode: wish.printedCode, parody: parody, layout: layout, language: language).image)
                   .resizable().interpolation(.high).scaledToFit().frame(width: 32, height: 48)
                 VStack(alignment: .leading, spacing: 4) {
                   Text(wish.title.displayTitle(in: language)).font(.system(size: 13, weight: .medium)).lineLimit(2)
                   Text(verbatim: "NS\(wish.gen) · " + language.text(wish.region?.name ?? "地区未记录"))
                     .font(.caption).foregroundStyle(.secondary)
+                  if let name = wish.physicalEdition {
+                    Text(verbatim: name).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                  }
                 }
                 Spacer(minLength: 0)
               }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +104,7 @@ struct WishPage: View {
          dark ? Color(red: 0.16, green: 0.12, blue: 0.12) : Color(red: 0.88, green: 0.78, blue: 0.74)]
       : [dark ? Color(red: 0.22, green: 0.31, blue: 0.29) : Color(red: 0.93, green: 0.97, blue: 0.92),
          dark ? Color(red: 0.10, green: 0.14, blue: 0.13) : Color(red: 0.76, green: 0.84, blue: 0.80)]
-    return WishCardPreview(artwork: wish.title.artwork(gen: wish.gen, region: wish.region, parody: parody, layout: layout, language: language),
+    return WishCardPreview(artwork: wish.title.artwork(gen: wish.gen, region: wish.region, printedCode: wish.printedCode, parody: parody, layout: layout, language: language),
                            generation: wish.gen)
       .frame(width: width).frame(minHeight: (width - 44) * 31 / 21 + 44, maxHeight: .infinity)
       .background(RadialGradient(colors: colors, center: .center, startRadius: 16, endRadius: width))
@@ -112,9 +115,9 @@ struct WishPage: View {
     let game = wish.title
     let title = game.displayTitle(in: language)
     let edition = game.editions[wish.gen]
-    let codes = Set(edition?.pressings(for: wish.region).compactMap(\.code) ?? []).sorted()
+    let codes = wish.printedCode.map { [$0] } ?? Set(edition?.pressings(for: wish.region).compactMap(\.code) ?? []).sorted()
     let ownedVersions = Set(owned.filter { $0.game == wish.game }.map {
-      "NS\($0.gen) · " + language.text($0.region?.name ?? "地区未记录")
+      ["NS\($0.gen)", language.text($0.region?.name ?? "地区未记录"), $0.physicalEdition].compactMap { $0 }.joined(separator: " · ")
     }).sorted()
     return VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 7) {
@@ -129,8 +132,11 @@ struct WishPage: View {
         }
       }
       VStack(alignment: .leading, spacing: 5) {
+        if let name = wish.physicalEdition {
+          Label(name, systemImage: "shippingbox").accessibilityLabel(language.text("实体版本") + " " + name)
+        }
         if let edition {
-          Label(language.text(edition.type(for: wish.region).name), systemImage: "memorychip")
+          Label(language.text(edition.type(for: wish.region, code: wish.printedCode).name), systemImage: "memorychip")
         }
         if !codes.isEmpty {
           Label(codes.joined(separator: " · "), systemImage: "barcode")

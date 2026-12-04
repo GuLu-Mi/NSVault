@@ -7,6 +7,7 @@ enum VaultAppearance: String, CaseIterable {
 }
 
 struct PageSettings: View {
+  private static let projectHomepage = URL(string: "https://github.com/GuLu-Mi/NSVault")!
   let close: () -> Void
   @ObservedObject private var updates = VaultUpdates.shared
   @AppStorage("parodyCovers") private var fanCovers = false
@@ -83,18 +84,36 @@ struct PageSettings: View {
       }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.1)))
       Text(language.text("版本")).font(.headline).padding(.top, 8)
-      HStack {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: "NS Vault " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
-          if let status = updates.status { Text(language.text(status)).font(.caption).foregroundStyle(.secondary) }
-        }
-        Spacer()
-        if let version = updates.available {
-          Button(language.text("更新至 %@", version)) { updates.install() }.buttonStyle(.borderedProminent)
-        } else {
-          Button(language.text("检测更新")) { updates.check() }
-        }
-      }.disabled(!updates.canCheck).padding(16).background(.background, in: RoundedRectangle(cornerRadius: 10))
+      VStack(spacing: 0) {
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: "NS Vault " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+            if let status = updates.status {
+              Text(language.text(status)).font(.caption).foregroundStyle(.secondary)
+            }
+          }
+          Spacer(minLength: 12)
+          Group {
+            if let version = updates.available {
+              Button(language.text("更新至 %@", version)) { updates.install() }.buttonStyle(.borderedProminent)
+            } else {
+              Button(language.text("检测更新")) { updates.check() }
+            }
+          }.fixedSize().disabled(!updates.canCheck)
+        }.padding(.horizontal, 16).padding(.vertical, 12)
+        Divider().padding(.horizontal, 16)
+        Link(destination: Self.projectHomepage) {
+          HStack {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(language.text("项目主页"))
+              Text(verbatim: Self.projectHomepage.absoluteString)
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+          }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+      }.background(.background, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.1)))
     }.padding(24).frame(width: 520)
       .background(Color(nsColor: .windowBackgroundColor))

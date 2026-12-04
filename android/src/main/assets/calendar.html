@@ -1,0 +1,160 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NS Vault · 发售日历</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#213b32;background:#ebf0eb}main{max-width:1040px;margin:auto;min-height:100dvh;background:#fafbf7;padding:clamp(14px,3vw,32px)}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:transparent}button:disabled{color:#a1aba5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #26704f;outline-offset:1px}
+header,.top,.section,.bar,.week,.search,.item,.filters{display:flex;gap:8px;align-items:center}.top,.bar,.section{justify-content:space-between}.brand{font-weight:750;letter-spacing:-.6px}.logo{background:#1c483d;color:#e2f6d8;width:32px;height:32px;border-radius:10px;display:grid;place-items:center}.logo svg{width:21px}.today,.quiet,.jump{background:#e7eee6;border-radius:12px;padding:8px 13px;min-height:44px;font-weight:620}.today{color:#205c43}.quiet{background:#fff;border:1px solid #d8e1d7}h1{font-size:28px;letter-spacing:-1px;margin:17px 0 9px}h2{font-size:18px;margin:0}.search{padding:0 12px;background:white;border:1px solid #c8d7c9;border-radius:12px}.search:focus-within{outline:2px solid #68a187}.search input{border:0;outline:0;width:100%;min-width:0;background:none;height:44px}.search svg{width:19px;height:19px}.filters{margin:10px 0 13px}.filters select{background:#f0f3ed;border:1px solid #dce4db;border-radius:10px;padding:4px 8px;font-size:13px;min-height:42px;max-width:62%}
+#layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.panel{background:white;border:1px solid #dbe3d8;border-radius:18px;padding:12px;align-self:start}.jump{font-size:18px;background:none;padding-left:2px}.arrows{display:flex;gap:2px}.arrows button{width:44px;height:44px;font-size:20px}.week,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}.week{padding:9px 0 5px;color:#6d7b73;font-size:12px}.days button{min-height:45px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;font-size:15px}.days small{font-size:10px;font-weight:650;margin:3px 0 0}.d0{color:#707d75}.d1,.m1{background:#e4efdf}.d2,.m2{background:#b9d8b9}.d3,.m3{background:#85ba99}.days .on,.months .on{background:#1c5a44;color:white}.days .future small{color:#934b19}.days .future.on small{color:#ffe0bd}.legend,p.note{font-size:12px;color:#5e7065}.legend{margin:12px 1px 1px}.section{padding:3px 0 10px;border-bottom:1px solid #e1e8df}.section small{white-space:nowrap;color:#576c60}.item{width:100%;text-align:left;min-height:54px;padding:9px 2px;border-bottom:1px solid #e2e8e0;justify-content:space-between}.item:last-child{border-bottom:0}.item b{font-size:14px}.item small{display:block;color:#586d61;font-size:12px}.badge{flex:none;background:#eff3eb;color:#426448;border-radius:6px;padding:3px 5px;font-size:11px;font-weight:680}.months,.years{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0}.months button,.years button{min-height:50px;border-radius:9px;font-weight:620}.months small,.years small{display:block;font-size:11px}.years button{background:#edf2eb}.years button.on{background:#1c5a44;color:white}.m0{background:#f3f5f0}dialog{width:min(490px,95vw);max-height:90dvh;overflow:auto;border:0;border-radius:17px;padding:15px;color:inherit}dialog::backdrop{background:#10281fc2}#searchPanel{margin:8px 0}#more{width:100%;margin-top:6px}.picked{box-shadow:inset 3px 0 #287252;padding-left:9px;background:#eff6ec}[hidden]{display:none!important}
+@media(min-width:480px) and (orientation:landscape){#layout{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px}.days button{min-height:clamp(42px,9vh,60px)}
+ #oneDay{position:sticky;top:4px;display:flex;flex-direction:column;max-height:calc(100dvh - 8px);overflow:hidden}
+ #oneDay .section{flex:none;padding:2px 0 8px}
+ #oneDay #items{overflow-y:auto;min-height:0}
+}
+@media(min-width:480px) and (orientation:landscape) and (max-height:480px){
+ #oneDay{padding:8px 12px}
+ #oneDay .item{min-height:44px;padding-block:4px;contain-intrinsic-size:auto 44px}
+ #oneDay .item vault-face{width:24px;height:35px}
+}
+#monthPanel{touch-action:pan-y pinch-zoom}
+.top{float:right}.search{clear:both}main{padding-top:12px}h1{margin-top:4px}.item vault-face{width:28px;height:40px;object-fit:contain;flex-shrink:0}.item>div{flex:1;min-width:0}.item{content-visibility:auto;contain-intrinsic-size:auto 58px}
+html.dark{color-scheme:dark}.dark :is(body,main,.panel,.search,.filters select,.quiet,dialog,#oneDay .section){background:#202b25;color:#dae6de}.dark :is(.d1,.d2,.d3,.months button,.today,.picked){color:#173a2c}.dark .days .on{color:white}</style><link rel="stylesheet" href="appearance.css">
+<main><div class="top"><header hidden class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="7" y="3" width="12" height="17" rx="3"/><path d="M4 7v12a4 4 0 0 0 4 4M10 6h6m-5 10h4"/></svg></span>NS Vault</header><button class="today" id="todayBtn">回到今天</button></div>
+<h1>发售时间线</h1><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="q" type="search" aria-label="搜索卡带" placeholder="搜索游戏、别名或卡号"></label>
+<div class="filters"><select id="gen" aria-label="世代"><option value="">全部世代</option><option value="1">NS1</option><option value="2">NS2</option></select><select id="region" aria-label="发售地区"><option value="">各地区最早发售</option></select></div>
+<section id="searchPanel" class="panel" hidden><div class="section"><h2>匹配的卡带</h2><small id="matches"></small></div><div id="results"></div><button class="quiet" id="more">显示更多</button></section>
+<div id="layout"><section class="panel" id="monthPanel"><div class="bar"><button class="jump" id="jump" aria-label="选择年份和月份"></button><div class="arrows"><button id="prev" aria-label="上个月">‹</button><button id="next" aria-label="下个月">›</button></div></div>
+<div class="week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div id="days" class="days"></div><div class="legend">数字为发售版本数 · 颜色越深，当日发售越集中</div></section>
+<section class="panel" id="oneDay"><div class="section"><h2 id="dayTitle"></h2><small id="dayCount"></small></div><div id="items"></div></section></div></main>
+<dialog id="picker"><div class="section"><h2 id="pickerTitle">选择年份</h2><button id="close" class="quiet">关闭</button></div><div id="pickerBody"></div></dialog>
+<script type="module">
+import {t,language,gameTitle,localize} from './locale.js';
+import {styleSelect,dismissChoices} from './choices.js';
+import {faceElement} from './card-face.js';
+localize();
+const calendarDate=(date,options)=>new Intl.DateTimeFormat(language,options).format(new Date(date+'T12:00:00'));
+document.querySelectorAll('.week span').forEach((span,i)=>span.textContent=calendarDate('2024-01-0'+(i+1),{weekday:'narrow'}));
+const $=id=>document.getElementById(id);
+const releases=parent.timelineCatalog;
+const regions={ASI:'亚洲版',AUS:'澳版',CHN:'国行版',CHT:'港台版',EUR:'欧版',JPN:'日版',KOR:'韩版',USA:'美版'};
+const norm=v=>v.normalize('NFKC').toLowerCase().trim();
+const pad=n=>String(n).padStart(2,'0');
+const dateKey=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
+const today=dateKey(new Date());
+const years=Object.keys(releases.reduce((set,r)=>{Object.values(r.dates).forEach(d=>set[d.slice(0,4)]=true);return set},{})).sort();
+const from=years[0]+'-01',to=years.at(-1)+'-12';
+let activeDay=today,month,byDay,byMonth,byYear,filtered,selection='',pageSize=30;
+for(const [code,name] of Object.entries(regions))$('region').add(new Option(t(name),code));
+styleSelect($('gen'),t('世代'));styleSelect($('region'),t('发售地区'));
+const {ranked,searchEntry}=await import('./catalog-search.js');
+const lookup=new Map(releases.map(r=>[r.id,searchEntry(r,gameTitle(r))]));
+function btn(label,fn,cls=''){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;return b}
+function line(text){const p=document.createElement('p');p.textContent=text;p.className='note';return p}
+function pickDay(s){activeDay=s;month=s.slice(0,7);draw();$('items').scrollTop=0}
+const sortNames=new Intl.Collator(language);
+function build(){
+ const region=$('region').value,g=$('gen').value;
+ filtered=[];byDay=new Map();byMonth=new Map();byYear=new Map();
+ for(const r of releases){
+  if(g&&r.gen!==Number(g))continue;
+  const day=region?r.dates[region]:r.first;if(!day)continue;
+  const item={r,day};filtered.push(item);
+  if(!byDay.has(day))byDay.set(day,[]);byDay.get(day).push(item);
+  for(const [map,key] of [[byMonth,day.slice(0,7)],[byYear,day.slice(0,4)]])map.set(key,(map.get(key)||0)+1);
+ }
+ filtered.sort((a,b)=>a.day.localeCompare(b.day)||sortNames.compare(gameTitle(a.r),gameTitle(b.r)));
+}
+function setMonth(m){
+ const first=[...byDay.keys()].filter(d=>d.startsWith(m)).sort()[0];
+ pickDay(m===today.slice(0,7)?today:first||m+'-01');
+}
+function shift(n){const d=new Date(month+'-01T12:00:00');d.setMonth(d.getMonth()+n);return dateKey(d).slice(0,7)}
+function row({r,day},search){
+ const n=document.createElement('button');n.className='item';n.dataset.id=r.id;
+ if(selection===r.id&&!search)n.classList.add('picked');
+ const copy=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('small'),badge=document.createElement('span');
+ const market=$('region').value||(r.dates.JPN===day?'JPN':Object.keys(r.dates).find(k=>r.dates[k]===day));
+ title.textContent=gameTitle(r);sub.textContent=search?day:t(regions[market]);
+ n.append(faceElement(parent.timelineFaceSpec(r.id,market),true));
+ badge.className='badge';badge.textContent='NS'+r.gen;copy.append(title,sub);n.append(copy,badge);
+ if(search)n.onclick=()=>{selection=r.id;$('q').value='';pickDay(day);const hit=document.querySelector('#items .picked');hit?.scrollIntoView({block:'nearest'})};
+ if(!search)n.onclick=()=>parent.showRelease(r.id,market);return n
+}
+function drawSearch(){
+ const term=norm($('q').value);$('searchPanel').hidden=!term;$('layout').hidden=!!term;
+ if(!term)return;
+ const hits=ranked(filtered,term,item=>lookup.get(item.r.id));$('matches').textContent=t('版本数')+' · '+hits.length;
+ $('results').replaceChildren(...hits.slice(0,pageSize).map(i=>row(i,true)));if(!hits.length)$('results').append(line(t('无匹配结果')));
+ $('more').hidden=hits.length<=pageSize;
+}
+function draw(){
+ const [y,m]=month.split('-').map(Number);$('jump').textContent=calendarDate(month+'-01',{year:'numeric',month:'long'})+' ⌄';
+ $('prev').disabled=month<=from;$('next').disabled=month>=to;
+ $('days').replaceChildren();
+ for(let i=0;i<(new Date(y,m-1,1).getDay()+6)%7;i++)$('days').append(document.createElement('span'));
+ for(let d=1;d<=new Date(y,m,0).getDate();d++){
+  const key=month+'-'+pad(d),cnt=byDay.get(key)?.length||0,level=cnt>=10?3:cnt>=4?2:cnt?1:0;
+  const cell=btn(String(d),()=>{selection='';pickDay(key)},'d'+level+(key===activeDay?' on':'')+(key>today?' future':''));
+  cell.setAttribute('aria-label',key+' · '+t('版本数')+' '+cnt);cell.setAttribute('aria-pressed',key===activeDay);
+  if(key===today)cell.setAttribute('aria-current','date');
+  if(cnt){const s=document.createElement('small');s.textContent=cnt;cell.append(s)}$('days').append(cell)
+ }
+ const items=byDay.get(activeDay)||[];$('dayTitle').textContent=(activeDay===today?t('今天')+' · ':'')+calendarDate(activeDay,{month:'long',day:'numeric'});
+ $('dayCount').textContent=t('版本数')+' · '+items.length+(items.length?' · '+t(activeDay>today?'预计发售':'已发售'):'');
+ $('items').replaceChildren(...items.map(i=>row(i,false)));
+ if(!items.length){
+  $('items').append(line(t('暂无发售记录')));
+  const next=filtered.find(i=>i.day>activeDay),prev=filtered.findLast(i=>i.day<activeDay);
+  const target=next||prev;if(target)$('items').append(btn(t(next?'下一个发售日':'上一个发售日')+' · '+target.day,()=>pickDay(target.day),'today'));
+ }
+ drawSearch();
+}
+function picker(year){
+ $('pickerTitle').textContent=year?year+' · '+t('选择月份'):t('选择年份');const body=$('pickerBody');body.replaceChildren();
+ if(year)body.append(btn('‹ '+t('选择年份'),()=>picker(),'jump'));
+ const grid=document.createElement('div');grid.className=year?'months':'years';
+ for(const value of year?Array.from({length:12},(_,i)=>year+'-'+pad(i+1)):years){
+  const count=(year?byMonth:byYear).get(value)||0;
+  const button=btn(year?calendarDate(value+'-01',{month:'short'}):value,()=>{if(year){selection='';setMonth(value);$('picker').close()}else picker(value)});
+  if(year)button.className='m'+(count>=50?3:count>=20?2:count?1:0);
+  if(month.startsWith(value))button.classList.add('on');
+  const s=document.createElement('small');s.textContent=String(count);button.append(s);grid.append(button)
+ }
+ body.append(grid);if(!$('picker').open)$('picker').showModal()
+}
+$('jump').onclick=()=>picker();$('close').onclick=()=>$('picker').close();
+function moveMonth(direction){
+ const next=shift(direction);
+ if(next<from||next>to)return;
+ selection='';setMonth(next);
+}
+$('prev').onclick=()=>moveMonth(-1);$('next').onclick=()=>moveMonth(1);
+const monthPanel=$('monthPanel');
+let swipe=null, ignoreClick=false;
+monthPanel.addEventListener('pointerdown',event=>{
+ ignoreClick=false;
+ swipe=event.isPrimary && event.pointerType!=='mouse' && !event.target.closest('.bar')
+  ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
+});
+monthPanel.addEventListener('pointermove',event=>{
+ if(!swipe || event.pointerId!==swipe.id)return;
+ const dx=Math.abs(event.clientX-swipe.x),dy=Math.abs(event.clientY-swipe.y);
+ if(dy>10 && dy>dx)swipe=null;
+});
+monthPanel.addEventListener('pointercancel',()=>{swipe=null});
+monthPanel.addEventListener('pointerup',event=>{
+ if(!swipe || event.pointerId!==swipe.id)return;
+ const dx=event.clientX-swipe.x,dy=event.clientY-swipe.y;
+ swipe=null;
+ const threshold=Math.min(64,Math.max(34,monthPanel.clientWidth*.14));
+ if(Math.abs(dx)<threshold || Math.abs(dx)<Math.abs(dy)*1.4)return;
+ ignoreClick=true;
+ moveMonth(dx<0?1:-1);
+});
+monthPanel.addEventListener('click',event=>{
+ if(ignoreClick && event.detail!==0){event.preventDefault();event.stopPropagation()}
+ ignoreClick=false;
+},true);
+$('todayBtn').onclick=()=>{$('q').value='';selection='';pickDay(today)};
+$('q').oninput=()=>{pageSize=30;drawSearch()};$('more').onclick=()=>{pageSize+=30;drawSearch()};
+$('gen').onchange=$('region').onchange=()=>{build();selection='';pageSize=30;draw()};
+window.calendarBack=()=>{if(dismissChoices())return true;if($('picker').open){$('picker').close();return true}if($('q').value){$('q').value='';drawSearch();return true}return false};
+window.refreshCovers=draw;build();pickDay(today);
+</script></html>

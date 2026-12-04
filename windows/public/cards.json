@@ -1,0 +1,206 @@
+[
+  {
+    "id": "stellar",
+    "game": "g-2933b4016e7e3dda",
+    "title": "剑星 完全版",
+    "english": "Stellar Blade Complete Edition",
+    "generation": 2,
+    "code": "LB-AB86A-JPN-0",
+    "aliases": [
+      "剑星",
+      "劍星",
+      "星刃",
+      "星刃 完全版",
+      "Stellar Blade",
+      "ステラーブレイド",
+      "스텔라 블레이드"
+    ]
+  },
+  {
+    "id": "awakening",
+    "game": "g-a6808a6892ffd7a9",
+    "title": "塞尔达传说 织梦岛",
+    "english": "The Legend of Zelda: Link's Awakening",
+    "generation": 1,
+    "code": "LA-H-AR3NA-JPN",
+    "aliases": [
+      "ゼルダ",
+      "塞尔达",
+      "塞尔达传说",
+      "萨尔达传说",
+      "薩爾達",
+      "젤다"
+    ]
+  },
+  {
+    "id": "metroid",
+    "game": "metroid",
+    "title": "密特罗德 生存恐惧",
+    "english": "Metroid Dread",
+    "generation": 1,
+    "code": "LA-H-AYL8A-JPN",
+    "aliases": [
+      "密特罗德",
+      "银河战士",
+      "银河战士 生存恐惧"
+    ]
+  },
+  {
+    "id": "animal",
+    "game": "animal",
+    "title": "集合啦！动物森友会",
+    "english": "Animal Crossing: New Horizons",
+    "generation": 1,
+    "code": "LA-H-ACBAA-JPN",
+    "aliases": [
+      "ACNH",
+      "あつまれ　どうぶつの森",
+      "あつ森",
+      "动森",
+      "动物之森",
+      "动物森友会",
+      "모동숲"
+    ]
+  },
+  {
+    "id": "kong",
+    "game": "kong",
+    "title": "咚奇刚 蕉力全开",
+    "english": "Donkey Kong Bananza",
+    "generation": 2,
+    "code": "LB-AAACA-JPN-0",
+    "aliases": [
+      "咚奇刚",
+      "大金刚",
+      "大金刚 蕉力全开"
+    ]
+  },
+  {
+    "id": "totk2",
+    "game": "tears",
+    "title": "塞尔达传说 王国之泪",
+    "english": "The Legend of Zelda: Tears of the Kingdom",
+    "generation": 2,
+    "code": "LN-AXN7B-JPN-0",
+    "aliases": [
+      "TotK",
+      "ゼルダ",
+      "ゼルダの伝説　ティアーズ オブ ザ キングダム",
+      "塞尔达",
+      "塞尔达传说",
+      "王泪",
+      "王淚",
+      "萨尔达传说",
+      "薩爾達",
+      "젤다"
+    ]
+  },
+  {
+    "id": "mario",
+    "game": "odyssey",
+    "title": "超级马力欧 奥德赛",
+    "english": "Super Mario Odyssey",
+    "generation": 1,
+    "code": "LA-H-AAACA-JPN",
+    "aliases": [
+      "超级玛丽",
+      "超级马力欧",
+      "超级马里奥",
+      "马里奥 奥德赛"
+    ]
+  },
+  {
+    "id": "kart",
+    "game": "kart",
+    "title": "马力欧卡丁车世界",
+    "english": "Mario Kart World",
+    "generation": 2,
+    "code": "LB-AAAAA-JPN-0",
+    "aliases": [
+      "马力欧卡丁车",
+      "马车",
+      "马车世界",
+      "马里奥赛车",
+      "马里奥赛车世界"
+    ]
+  },
+  {
+    "id": "botwus",
+    "game": "breath",
+    "title": "塞尔达传说 旷野之息",
+    "english": "The Legend of Zelda: Breath of the Wild",
+    "generation": 1,
+    "code": "LA-H-AAAAA-JPN",
+    "aliases": [
+      "BotW",
+      "ゼルダ",
+      "ゼルダの伝説　ブレス オブ ザ ワイルド",
+      "塞尔达",
+      "塞尔达传说",
+      "荒野之息",
+      "萨尔达传说",
+      "薩爾達",
+      "野炊",
+      "젤다",
+      "젤다의 전설: 브레스 오브 더 와일드"
+    ]
+  },
+  {
+    "id": "botw2",
+    "game": "breath",
+    "title": "塞尔达传说 旷野之息",
+    "english": "The Legend of Zelda: Breath of the Wild",
+    "generation": 2,
+    "code": "LN-AAAAH-JPN-0",
+    "aliases": [
+      "BotW",
+      "ゼルダ",
+      "ゼルダの伝説　ブレス オブ ザ ワイルド",
+      "塞尔达",
+      "塞尔达传说",
+      "荒野之息",
+      "萨尔达传说",
+      "薩爾達",
+      "野炊",
+      "젤다",
+      "젤다의 전설: 브레스 오브 더 와일드"
+    ]
+  },
+  {
+    "id": "totk1",
+    "game": "tears",
+    "title": "塞尔达传说 王国之泪",
+    "english": "The Legend of Zelda: Tears of the Kingdom",
+    "generation": 1,
+    "code": "LA-H-AXN7A-JPN",
+    "aliases": [
+      "TotK",
+      "ゼルダ",
+      "ゼルダの伝説　ティアーズ オブ ザ キングダム",
+      "塞尔达",
+      "塞尔达传说",
+      "王泪",
+      "王淚",
+      "萨尔达传说",
+      "薩爾達",
+      "젤다"
+    ]
+  },
+  {
+    "id": "animal2",
+    "game": "animal",
+    "title": "集合啦！动物森友会",
+    "english": "Animal Crossing: New Horizons",
+    "generation": 2,
+    "code": "LN-ACBAD-JPN-0",
+    "aliases": [
+      "ACNH",
+      "あつまれ　どうぶつの森",
+      "あつ森",
+      "动森",
+      "动物之森",
+      "动物森友会",
+      "모동숲"
+    ]
+  }
+]

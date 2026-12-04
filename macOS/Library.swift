@@ -56,20 +56,50 @@ struct TargetPrice: Codable, Equatable {
   let currency: PurchaseCurrency
 }
 
-struct CopyRecord: Codable, Identifiable, Equatable {
+protocol CollectionRecord {
+  var region: CardRegion? { get set }
+  var catalogMarket: String? { get set }
+  var physicalEdition: String? { get set }
+}
+
+extension CollectionRecord {
+  // Older Mac readers can open joint-market records when the specific region is omitted.
+  var forBackup: Self {
+    var stored = self
+    stored.physicalEdition = PhysicalEdition.trimmed(physicalEdition)
+    if region == .hongKongTaiwan {
+      stored.region = nil
+      stored.catalogMarket = "CHT"
+    }
+    return stored
+  }
+
+  mutating func readCatalogMarket() {
+    if region == nil, catalogMarket == "CHT" { region = .hongKongTaiwan }
+    catalogMarket = nil
+  }
+}
+
+struct CopyRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var id = UUID()
   var game: String
   var gen: Int
   var cents: Int
+  var paidUnrecorded: Bool?
   var currency: PurchaseCurrency = .cny
   var targetPrice: TargetPrice?
   var region: CardRegion?
+  var catalogMarket: String?
   var printedCode: String?
+  var physicalEdition: String?
   var addedAt: Date?
   var acquired = ""
   var source = ""
   var note = ""
   var title: Game { Game.byID[game]! }
+  func price(in language: GameTitleLanguage) -> String {
+    paidUnrecorded == true ? language.text("价格未记录") : currency.price(cents, in: language)
+  }
   func artwork(parody: Bool, layout: CoverLayout = .overlay, language: GameTitleLanguage = .simplified) -> CardArtwork {
     title.artwork(gen: gen, region: region, printedCode: printedCode, parody: parody, layout: layout, language: language)
   }
@@ -91,17 +121,21 @@ struct WishVersion: Hashable {
   let game: String
   let gen: Int
   let region: CardRegion?
+  var editionKey = ""
 }
 
-struct WishRecord: Codable, Identifiable, Equatable {
+struct WishRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var id = UUID()
   var game: String
   var gen: Int
   var region: CardRegion?
+  var catalogMarket: String?
+  var physicalEdition: String?
+  var printedCode: String?
   var targetCents: Int?
   var currency: PurchaseCurrency
   var title: Game { Game.byID[game]! }
-  var version: WishVersion { WishVersion(game: game, gen: gen, region: region) }
+  var version: WishVersion { WishVersion(game: game, gen: gen, region: region, editionKey: PhysicalEdition.key(physicalEdition)) }
   var targetPrice: TargetPrice? { targetCents.map { TargetPrice(cents: $0, currency: currency) } }
 }
 
@@ -112,11 +146,15 @@ extension CopyRecord {
     game = try values.decode(String.self, forKey: .game)
     gen = try values.decode(Int.self, forKey: .gen)
     cents = try values.decode(Int.self, forKey: .cents)
+    let unrecorded = try values.decodeIfPresent(Bool.self, forKey: .paidUnrecorded)
+    paidUnrecorded = unrecorded == true && cents == 0 ? true : nil
     // Records created before currency selection were exclusively priced in CNY.
     currency = try values.decodeIfPresent(PurchaseCurrency.self, forKey: .currency) ?? .cny
     targetPrice = try values.decodeIfPresent(TargetPrice.self, forKey: .targetPrice)
     region = try values.decodeIfPresent(CardRegion.self, forKey: .region)
+    catalogMarket = try values.decodeIfPresent(String.self, forKey: .catalogMarket)
     printedCode = try values.decodeIfPresent(String.self, forKey: .printedCode)
+    physicalEdition = PhysicalEdition.trimmed(try values.decodeIfPresent(String.self, forKey: .physicalEdition))
     addedAt = try values.decodeIfPresent(Date.self, forKey: .addedAt)
     acquired = try values.decode(String.self, forKey: .acquired)
     source = try values.decode(String.self, forKey: .source)
@@ -183,6 +221,16 @@ final class Library: ObservableObject {
     return (visible, totals)
   }
   @Published private(set) var wishes: [WishRecord] = []
+  var recordedEditions: [String: [Int: Set<String>]] {
+    var result: [String: [Int: Set<String>]] = [:]
+    for row in rows {
+      if let name = row.physicalEdition { result[row.game, default: [:]][row.gen, default: []].insert(name) }
+    }
+    for wish in wishes {
+      if let name = wish.physicalEdition { result[wish.game, default: [:]][wish.gen, default: []].insert(name) }
+    }
+    return result
+  }
   let selection = CollectionSelection()
   var selected: Int {
     get { selection.index }
@@ -225,6 +273,7 @@ final class Library: ObservableObject {
   static func document(_ url: URL) throws -> CollectionFile {
     var data = try JSONDecoder().decode(CollectionFile.self, from: Data(contentsOf: url))
     for i in data.rows.indices {
+      data.rows[i].readCatalogMarket()
       if let id = Game.replacements[data.rows[i].game] { data.rows[i].game = id }
       // This series once had a village-building release listed under Cuddly Forest Friends.
       // A manually recorded village card identifies the physical copy even if its market is unset.
@@ -235,9 +284,11 @@ final class Library: ObservableObject {
       }
     }
     for i in data.wishes.indices {
+      data.wishes[i].readCatalogMarket()
+      data.wishes[i].physicalEdition = PhysicalEdition.trimmed(data.wishes[i].physicalEdition)
       if let canonical = Game.replacements[data.wishes[i].game] { data.wishes[i].game = canonical }
     }
-    guard (1...4).contains(data.version),
+    guard (1...5).contains(data.version),
       Set(data.wishes.map(\.id)).count == data.wishes.count,
       Set(data.wishes.map(\.version)).count == data.wishes.count,
       Set(data.wishes.map(\.id)).isDisjoint(with: data.rows.map(\.id)),
@@ -255,8 +306,10 @@ final class Library: ObservableObject {
   static func write(_ rows: [CopyRecord], to url: URL, selectedID: UUID? = nil, wishes: [WishRecord] = []) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    // Older builds ignore unknown row fields. Only require the new reader if a target is stored.
-    let version = rows.contains { $0.targetPrice != nil } ? 4 : 3
+    let rows = rows.map(\.forBackup)
+    let wishes = wishes.map(\.forBackup)
+    let hasEdition = rows.contains { $0.physicalEdition != nil } || wishes.contains { $0.physicalEdition != nil }
+    let version = hasEdition ? 5 : (rows.contains { $0.targetPrice != nil } ? 4 : 3)
     try encoder.encode(CollectionFile(version: version, rows: rows, selectedID: selectedID, wishes: wishes)).write(
       to: url, options: .atomic)
   }
@@ -272,6 +325,8 @@ final class Library: ObservableObject {
     selected = next
   }
   func saveWish(_ wish: WishRecord) throws {
+    var wish = wish
+    wish.physicalEdition = PhysicalEdition.trimmed(wish.physicalEdition)
     if wishes.contains(where: { $0.id != wish.id && $0.version == wish.version }) { throw LibraryError.duplicateWish }
     var next = wishes
     if let i = next.firstIndex(where: { $0.id == wish.id }) { next[i] = wish } else { next.append(wish) }
@@ -286,6 +341,7 @@ final class Library: ObservableObject {
     guard wishes.contains(wish), copy.id == wish.id, !rows.contains(where: { $0.id == copy.id })
     else { throw LibraryError.missingWish }
     var copy = copy
+    copy.physicalEdition = PhysicalEdition.trimmed(copy.physicalEdition)
     copy.targetPrice = wish.targetPrice
     copy.addedAt = Date()
     try commit(rows + [copy], selecting: copy.id, wishes: wishes.filter { $0.id != wish.id })
@@ -318,6 +374,7 @@ final class Library: ObservableObject {
     var updated = rows
     let index = updated.firstIndex(where: { $0.id == row.id }) ?? updated.count
     var row = row
+    row.physicalEdition = PhysicalEdition.trimmed(row.physicalEdition)
     if index == updated.count {
       row.addedAt = Date()
       updated.append(row)

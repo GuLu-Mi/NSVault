@@ -20,6 +20,21 @@ struct Pressing: Decodable, Equatable {
   let code: String?
 }
 
+struct PhysicalEdition: Decodable {
+  let name: String
+  let aliases: [String]
+
+  static func trimmed(_ name: String?) -> String? {
+    guard let value = name?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+    return value
+  }
+
+  static func key(_ name: String?) -> String {
+    (name ?? "").precomposedStringWithCompatibilityMapping.lowercased()
+      .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+  }
+}
+
 private struct ListedEdition: Decodable {
   let cover: String
   let regions: [String: [Pressing]]
@@ -55,6 +70,12 @@ extension Game {
           let data = try? Data(contentsOf: url),
           let titles = try? JSONDecoder().decode([ListedGame].self, from: data)
     else { return featured }
+    let covers = Bundle.main.url(forResource: "featured-covers", withExtension: "json", subdirectory: "Catalog")
+      .flatMap { try? Data(contentsOf: $0) }
+      .flatMap { try? JSONDecoder().decode([String:[String:String]].self, from: $0) }
+    let physicalEditions = Bundle.main.url(forResource: "physical-editions", withExtension: "json", subdirectory: "Catalog")
+      .flatMap { try? Data(contentsOf: $0) }
+      .flatMap { try? JSONDecoder().decode([String: [String: [PhysicalEdition]]].self, from: $0) }
     let originals = Dictionary(uniqueKeysWithValues: featured.map { ($0.id,$0) })
     return titles.map { title in
       let original = originals[title.id]
@@ -64,9 +85,10 @@ extension Game {
         let types = Set(entry.regions.values.flatMap { $0.map(\.format) })
         let known = original?.editions[generation]
         editions[generation] = CardEdition(
-          cover: known?.cover ?? entry.cover,
+          cover: covers?[title.id]?[key] ?? (covers == nil ? known?.cover : nil) ?? entry.cover,
           format: types.count == 1 ? types.first! : .varies,
-          releases: entry.regions, presentation: entry.presentation ?? [:], catalogCover: entry.cover)
+          releases: entry.regions, presentation: entry.presentation ?? [:],
+          physicalEditions: physicalEditions?[title.id]?[key] ?? [])
       }
       let names = title.titles ?? [:]
       let name = names["zh-Hans"] ?? original?.name ?? (title.titles == nil ? title.displayName : title.name)
@@ -94,9 +116,12 @@ enum CatalogSearch {
       compactFields = fields.map(CatalogSearch.compact)
     }
 
-    func matches(_ tokens: [(String, String)]) -> Bool {
-      tokens.allSatisfy { term, compactTerm in
-        text.contains(term) || (!compactTerm.isEmpty && compactFields.contains { $0.contains(compactTerm) })
+    func matches(_ tokens: [(String, String)], additional: [String] = []) -> Bool {
+      let extra = additional.map(CatalogSearch.fold)
+      let compactExtra = extra.map(CatalogSearch.compact)
+      return tokens.allSatisfy { term, compactTerm in
+        text.contains(term) || extra.contains { $0.contains(term) } ||
+          (!compactTerm.isEmpty && (compactFields.contains { $0.contains(compactTerm) } || compactExtra.contains { $0.contains(compactTerm) }))
       }
     }
   }
@@ -138,16 +163,25 @@ enum CatalogSearch {
     term.split(whereSeparator: { $0.isWhitespace }).map { (String($0), compact(String($0))) }
   }
 
+  private static func editionTerms(_ game: Game, generation: Int, name: String?) -> [String] {
+    guard let name else { return [] }
+    let known = game.editions[generation]?.physicalEditions.first { PhysicalEdition.key($0.name) == PhysicalEdition.key(name) }
+    return [name] + (known?.aliases ?? [])
+  }
+
   static func collection(_ rows: [CopyRecord], query: String, generation: Int) -> [CopyRecord] {
     let terms = tokens(in: fold(query))
     return rows.filter { row in
-      (generation == 0 || row.gen == generation) && (terms.isEmpty || entry(for: row.title).matches(terms))
+      (generation == 0 || row.gen == generation) && (terms.isEmpty || entry(for: row.title)
+        .matches(terms, additional: editionTerms(row.title, generation: row.gen, name: row.physicalEdition)))
     }
   }
 
   static func wishlist(_ wishes: [WishRecord], query: String) -> [WishRecord] {
     let terms = tokens(in: fold(query))
-    return terms.isEmpty ? wishes : wishes.filter { entry(for: $0.title).matches(terms) }
+    return terms.isEmpty ? wishes : wishes.filter { wish in
+      entry(for: wish.title).matches(terms, additional: editionTerms(wish.title, generation: wish.gen, name: wish.physicalEdition))
+    }
   }
 
   private static func fold(_ text: String) -> String {
@@ -159,7 +193,8 @@ enum CatalogSearch {
     return folded
   }
 
-  static func find(_ query: String, generations: Set<Int>, language: GameTitleLanguage = .simplified) -> [Game] {
+  static func find(_ query: String, generations: Set<Int>, language: GameTitleLanguage = .simplified,
+                   recordedEditions: [String: [Int: Set<String>]] = [:]) -> [Game] {
     guard !Task.isCancelled else { return [] }
     let ordered: [OrderedEntry]
     switch language {
@@ -184,8 +219,16 @@ enum CatalogSearch {
       else if entry.titles.contains(where: { $0.hasPrefix(term) }) { rank = 4 }
       else if row.display.contains(term) { rank = 5 }
       else if entry.titles.contains(where: { $0.contains(term) }) { rank = 6 }
-      else if entry.matches(tokens) { rank = 7 }
-      else { continue }
+      else {
+        let game = entry.game
+        let matches = entry.matches(tokens) || game.editions.contains { gen, edition in
+          guard generations.isEmpty || generations.contains(gen) else { return false }
+          return edition.physicalEditions.contains { entry.matches(tokens, additional: [$0.name] + $0.aliases) } ||
+            recordedEditions[game.id]?[gen]?.contains { entry.matches(tokens, additional: [$0]) } == true
+        }
+        guard matches else { continue }
+        rank = 7
+      }
       buckets[rank].append(entry.game)
     }
     return buckets.flatMap { $0 }

@@ -269,7 +269,8 @@ private struct LibraryWindow: View {
         do { try library.removeWish(id: wish.id) } catch { library.message = error.localizedDescription }
       }
     } message: { wish in
-      Text(verbatim: wish.title.displayTitle(in: titleLanguage) + " · NS" + String(wish.gen) + " · " + titleLanguage.text(wish.region?.name ?? "地区未记录"))
+      Text(verbatim: [wish.title.displayTitle(in: titleLanguage), "NS" + String(wish.gen),
+                      titleLanguage.text(wish.region?.name ?? "地区未记录"), wish.physicalEdition].compactMap { $0 }.joined(separator: " · "))
     }
     .alert(titleLanguage.text("删除这张卡带？"),
       isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
@@ -281,7 +282,8 @@ private struct LibraryWindow: View {
       }
     } message: { row in
       Text(titleLanguage.text("将从收藏中移除「%@」这张卡带的记录。", row.title.displayTitle(in: titleLanguage)) +
-           "\nNS\(row.gen) · " + titleLanguage.text(row.region?.name ?? "地区未记录") + " · " + row.currency.price(row.cents, in: titleLanguage))
+           "\n" + ["NS\(row.gen)", titleLanguage.text(row.region?.name ?? "地区未记录"), row.physicalEdition,
+                   row.price(in: titleLanguage)].compactMap { $0 }.joined(separator: " · "))
     }
     .alert(
       titleLanguage.text("导入收藏"), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -381,7 +383,8 @@ private struct LibraryWindow: View {
                 Text(titleLanguage.text("原版封面")).font(.caption).foregroundStyle(.secondary)
               }
               Text([row.region?.name, row.title.editions[row.gen]?.type(for: row.region, code: row.printedCode).name]
-                .compactMap { $0 }.map { titleLanguage.text($0) }.joined(separator: " · "))
+                .compactMap { $0 }.map { titleLanguage.text($0) }.joined(separator: " · ") +
+                (row.physicalEdition.map { " · " + $0 } ?? ""))
                 .font(.caption).foregroundStyle(.secondary)
             }.lineLimit(1)
             Text(row.title.displayTitle(in: titleLanguage)).font(.title2.bold()).lineLimit(2)
@@ -393,7 +396,7 @@ private struct LibraryWindow: View {
           Spacer()
           VStack(alignment: .trailing) {
             Text(titleLanguage.text("入手价")).font(.caption).foregroundStyle(.secondary)
-            Text(row.currency.price(row.cents, in: titleLanguage)).font(.title3.monospacedDigit())
+            Text(row.price(in: titleLanguage)).font(.title3.monospacedDigit())
           }
         }.frame(height: 84, alignment: .top)
         HStack {
@@ -461,6 +464,7 @@ private struct EntryForm: View {
   @State private var gen: Int?
   @State private var region: CardRegion?
   @State private var printedCode = ""
+  @State private var physicalEdition = ""
   @State private var correcting = false
   @State private var chosenCurrency: PurchaseCurrency?
   @State private var amount = ""
@@ -490,9 +494,10 @@ private struct EntryForm: View {
       _gen = State(initialValue: r.gen)
       _region = State(initialValue: r.region)
       _printedCode = State(initialValue: r.printedCode ?? "")
+      _physicalEdition = State(initialValue: r.physicalEdition ?? "")
       _correcting = State(initialValue: r.printedCode != nil)
       _chosenCurrency = State(initialValue: r.currency)
-      _amount = State(initialValue: r.currency.inputText(r.cents))
+      _amount = State(initialValue: r.paidUnrecorded == true ? "" : r.currency.inputText(r.cents))
       _source = State(initialValue: r.source)
       _note = State(initialValue: r.note)
       if let d = Self.dateFormat.date(from: r.acquired) {
@@ -503,6 +508,9 @@ private struct EntryForm: View {
       _gameID = State(initialValue: w.game)
       _gen = State(initialValue: w.gen)
       _region = State(initialValue: w.region)
+      _physicalEdition = State(initialValue: w.physicalEdition ?? "")
+      _printedCode = State(initialValue: w.printedCode ?? "")
+      _correcting = State(initialValue: w.printedCode != nil)
       if action.isWish || w.targetCents != nil { _chosenCurrency = State(initialValue: w.currency) }
       if action.isWish, let target = w.targetCents { _amount = State(initialValue: w.currency.inputText(target)) }
     default: break
@@ -515,6 +523,7 @@ private struct EntryForm: View {
   }
   var validCode: Bool {
     guard let code = actualCode else { return true }
+    if let gen, game?.editions[gen]?.pressings(for: region).contains(where: { $0.code == code }) == true { return true }
     let pattern = gen == 1 ? #"^L[A-D]-[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{3,4}$"# : #"^L[BNP]-[A-Z0-9]{5}-[A-Z0-9]{3,4}-[A-Z0-9]$"#
     return code.range(of: pattern, options: .regularExpression) != nil
   }
@@ -530,12 +539,14 @@ private struct EntryForm: View {
       source = ""
       note = ""
       region = nil
+      physicalEdition = ""
       printedCode = ""
       correcting = false
       gen = candidates.count == 1 ? candidates.first : nil
     } else if candidates.count == 1 && gen != candidates.first {
       gen = candidates.first
       region = nil
+      physicalEdition = ""
       printedCode = ""
     }
     failure = ""
@@ -566,7 +577,7 @@ private struct EntryForm: View {
         HStack(spacing: 8) {
           HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(titleLanguage.text("搜索游戏名或简称"), text: $query).textFieldStyle(.plain).focused($searchFocused)
+            TextField(titleLanguage.text("搜索游戏名、简称或实体版本"), text: $query).textFieldStyle(.plain).focused($searchFocused)
             if !query.isEmpty {
               Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(titleLanguage.text("清除搜索"))
@@ -591,8 +602,9 @@ private struct EntryForm: View {
           let input = searchInput
           if !input.query.isEmpty { try? await Task.sleep(nanoseconds: 65_000_000) }
           guard !Task.isCancelled else { return }
+          let recorded = library.recordedEditions
           let (matches, repeated) = await Task.detached(priority: .userInitiated) {
-            let matches = CatalogSearch.find(input.query, generations: input.filters, language: input.language)
+            let matches = CatalogSearch.find(input.query, generations: input.filters, language: input.language, recordedEditions: recorded)
             var seen = Set<String>(), repeated = Set<String>()
             for game in matches {
               let title = game.displayTitle(in: input.language)
@@ -640,7 +652,10 @@ private struct EntryForm: View {
         HStack {
           Text(titleLanguage.text("卡带世代"))
           ForEach(game.editions.keys.sorted(), id: \.self) { n in
-            Button("NS\(n)") { if gen != n { printedCode = ""; region = nil }; gen = n }
+            Button("NS\(n)") {
+              if gen != n { printedCode = ""; physicalEdition = ""; region = nil }
+              gen = n
+            }
               .buttonStyle(.borderedProminent).tint(gen == n ? accent : Color.gray.opacity(0.4))
           }
           if let generation = gen ?? game.editions.keys.sorted().first,
@@ -669,7 +684,8 @@ private struct EntryForm: View {
             }
           }
           .onChange(of: region) { _ in printedCode = "" }
-          if !action.isWish {
+          editionField(for: edition, gameID: game.id, gen: gen)
+          Group {
             HStack {
               Text(titleLanguage.text(edition.type(for: region, code: actualCode).name))
               if let package = edition.regionalPresentation(for: region)?.package {
@@ -699,9 +715,10 @@ private struct EntryForm: View {
           }
         }
         if !action.isWish, action.existingID == nil, let gen,
-          let last = library.rows.last(where: { $0.game == game.id && $0.gen == gen && $0.region == region })
+          let last = library.rows.last(where: { $0.game == game.id && $0.gen == gen && $0.region == region
+            && PhysicalEdition.key($0.physicalEdition) == PhysicalEdition.key(physicalEdition) })
         {
-          Text(titleLanguage.text("已收藏这个版本，上次入手 %@。可再记录一张。", last.currency.price(last.cents, in: titleLanguage))).font(.caption).foregroundStyle(
+          Text(titleLanguage.text("已收藏这个版本，上次入手 %@。可再记录一张。", last.price(in: titleLanguage))).font(.caption).foregroundStyle(
             .secondary)
         }
         if case .acquire(let wish) = action, let target = wish.targetCents {
@@ -715,7 +732,7 @@ private struct EntryForm: View {
                 Text(verbatim: option.label(in: titleLanguage)).tag(option)
               }
             }.labelsHidden().fixedSize()
-            TextField(action.isWish ? titleLanguage.text("选填") : (currency.wholeUnits ? "0" : "0.00"), text: $amount).frame(width: 110)
+            TextField(titleLanguage.text("选填"), text: $amount).frame(width: 110)
               .accessibilityLabel(titleLanguage.text(action.isWish ? "目标价" : "入手价"))
           }
         }
@@ -736,26 +753,45 @@ private struct EntryForm: View {
         if !isSearching {
           Button(titleLanguage.text("保存"), action: save)
             .keyboardShortcut(.defaultAction)
-            .disabled(game == nil || gen == nil || !(cents != nil || (action.isWish && amountIsEmpty)) || !validCode)
+            .disabled(game == nil || gen == nil || (cents == nil && !amountIsEmpty) || !validCode)
 
         }
       }
     }.textFieldStyle(.roundedBorder).padding(24).frame(width: 560)
   }
+  private func editionField(for edition: CardEdition, gameID: String, gen: Int) -> some View {
+    let known = edition.physicalEditions.map(\.name)
+    let knownKeys = Set(known.map { PhysicalEdition.key($0) })
+    let other = (library.recordedEditions[gameID]?[gen] ?? []).filter { !knownKeys.contains(PhysicalEdition.key($0)) }.sorted()
+    return HStack {
+      Text(titleLanguage.text("实体版本"))
+      TextField(titleLanguage.text("输入实体版本名称（选填）"), text: $physicalEdition)
+      if !known.isEmpty || !other.isEmpty {
+        Menu(titleLanguage.text("选择版本")) {
+          ForEach(known + other, id: \.self) { name in
+            Button(name) { physicalEdition = name }
+          }
+        }.fixedSize()
+      }
+    }
+  }
+
   private func save() {
     guard let gameID, let gen else { return }
     do {
       if case .wish(let original) = action {
         guard amountIsEmpty || cents != nil else { return }
         let wish = WishRecord(id: original?.id ?? UUID(), game: gameID, gen: gen, region: region,
+                              physicalEdition: PhysicalEdition.trimmed(physicalEdition), printedCode: actualCode,
                               targetCents: cents, currency: currency)
         try library.saveWish(wish)
         onSave(wish.id)
         return
       }
-      guard let cents else { return }
-      let row = CopyRecord(id: action.existingID ?? UUID(), game: gameID, gen: gen, cents: cents,
+      guard cents != nil || amountIsEmpty else { return }
+      let row = CopyRecord(id: action.existingID ?? UUID(), game: gameID, gen: gen, cents: cents ?? 0, paidUnrecorded: amountIsEmpty ? true : nil,
                            currency: currency, region: region, printedCode: actualCode,
+                           physicalEdition: PhysicalEdition.trimmed(physicalEdition),
                            acquired: hasDate ? Self.dateFormat.string(from: date) : "", source: source, note: note)
       if case .acquire(let wish) = action {
         try library.acquire(wish, as: row)

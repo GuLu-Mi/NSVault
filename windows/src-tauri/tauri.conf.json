@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NS Vault Preview",
+  "version": "0.3.0",
+  "identifier": "app.nsvault.preview",
+  "build": {"frontendDist":"../dist","beforeBuildCommand":"npm run build","devUrl":"http://localhost:5173","beforeDevCommand":"npm run dev"},
+  "app": {
+    "windows": [{"title":"NS Vault · 卡带收藏室","width":1100,"height":740,"minWidth":720,"minHeight":520,"center":true,"windowClassname":"NSVaultMainWindow"}],
+    "security": {"csp":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: ipc: http://ipc.localhost; media-src 'self' blob:; worker-src 'self' blob:"}
+  },
+  "bundle": {"active":true,"targets":["nsis"],"icon":["icons/icon.ico"],"windows":{"nsis":{"installMode":"currentUser","installerHooks":"hooks.nsh","languages":["SimpChinese","English"]}}}
+}

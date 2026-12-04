@@ -1,23 +1,34 @@
 # NS Vault
 
-一款用于管理 Nintendo Switch 和 Nintendo Switch 2 实体卡带的 macOS 桌面应用。可以在陈列架上浏览收藏，旋转查看卡带背面，或把想买的版本记入心愿单。
+一款用于管理 Nintendo Switch 和 Nintendo Switch 2 实体卡带的收藏工具，支持 macOS、Windows 和 Android。可以在陈列架上浏览收藏，旋转查看卡带背面，或把想买的版本记入心愿单。
 
-## 安装
+## 下载 0.3.0
 
-从 [GitHub Releases](https://github.com/GuLu-Mi/NSVault/releases/latest) 下载应用压缩包，解压后将 NS Vault 拖至「应用程序」。支持 Apple Silicon 和 macOS 13 及以上版本。
+| 平台 | 安装包 | 安装方式 |
+| --- | --- | --- |
+| macOS 13 及以上 · Apple Silicon | [下载 Mac 版 ZIP](https://github.com/GuLu-Mi/NSVault/releases/download/v0.3.0/NSVault-0.3.0.zip) | 解压，将 NS Vault 拖到「应用程序」。 |
+| Windows x64 | [下载 Windows 安装程序](https://github.com/GuLu-Mi/NSVault/releases/download/v0.3.0/NSVault-Windows-0.3.0-x64-setup.exe) | 双击 EXE，按安装向导完成安装。 |
+| Android 9 及以上 · 手机、平板、折叠屏 | [下载 Android APK](https://github.com/GuLu-Mi/NSVault/releases/download/v0.3.0/NSVault-Android-0.3.0.apk) | 在设备上打开 APK，确认系统安装提示。 |
+
+Mac 0.2.0 用户可在「设置 → 版本」检查更新。此前装过 Windows 或 Android 预览版的用户，请先用上表的安装包覆盖安装一次，原有收藏和心愿单会保留。以后启动应用或在设置中检查更新即可发现新版本。[版本记录](https://github.com/GuLu-Mi/NSVault/releases)
+
+Mac 版尚未经过 Apple 公证，Windows 安装包尚未使用 Authenticode 签名，首次打开时系统可能提示无法验证开发者。本版下载页附有安装包的 SHA-256 校验值。
 
 ## 使用
 
-- 搜索游戏后选择世代与地区，记录入手价、币种和购买日期。
-- 在陈列架左侧按添加时间、价格、购买时间或名称排序。点击名称按正序排列，或直接点击名称后的 ↑、↓ 指定方向。价格按币种分别排列。
-- 点主窗口右上角的「发售时间线」，按世代、地区浏览实体发售日期。放大日期组或选择同日卡带，即可添加到收藏。
+- 按游戏名、别名或卡号搜索后选择世代与地区。可记录实体版本、入手价、币种和购买日期，也可自填目录中尚未收录的包装版本。
+- 在陈列架用鼠标轻扫卡面可以看到光栅。Android 上按住卡面稍停，再移动手指即可。快速横滑可切换卡带。
+- 在陈列架按添加时间、价格、购买时间或名称排序。桌面端点击名称按正序排列，也可点击名称后的 ↑、↓ 指定方向。价格按币种分别排列。
+- 在「发售时间线」按世代、地区浏览或搜索游戏。桌面端可缩放时间线，Android 可在日历上左右滑动切月。选中卡带后可直接加入收藏或心愿单。
 - 为心愿设置目标价，购买后填写实际成交价即可转入收藏。卡带详情会保留原目标价及其币种。
 - 在设置中切换外观、语言、封面显示方式和操作音效，或检测应用更新。
-- 使用工具栏的备份菜单导入、导出收藏与心愿单。
+- Mac 可通过工具栏的备份菜单导入、导出收藏与心愿单，Windows 和 Android 的备份入口位于设置。
 
 ## 从源码运行
 
-需要 Apple Silicon Mac、macOS 13 或更高版本，以及包含 Swift 编译器的 Xcode 命令行工具。首次构建会下载并校验 Sparkle 和卡面资源包。
+Windows 和 Android 分别见 [Windows 构建说明](windows/README.md) 和 [Android 构建说明](android/README.md)。
+
+构建 Mac 版需要 Apple Silicon Mac、macOS 13 或更高版本，以及包含 Swift 编译器的 Xcode 命令行工具。首次构建会下载并校验 Sparkle 和卡面资源包。
 
 ```sh
 git clone https://github.com/GuLu-Mi/NSVault.git

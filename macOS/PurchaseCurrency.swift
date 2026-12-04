@@ -51,7 +51,7 @@ enum PurchaseCurrency: String, CaseIterable, Codable {
   }
 
   static func totals(for rows: [CopyRecord], in language: GameTitleLanguage) -> String {
-    let sums = rows.reduce(into: [Self: Int]()) { $0[$1.currency, default: 0] += $1.cents }
+    let sums = rows.filter { $0.paidUnrecorded != true }.reduce(into: [Self: Int]()) { $0[$1.currency, default: 0] += $1.cents }
     return allCases.compactMap { currency in sums[currency].map { currency.price($0, in: language) } }.joined(separator: " · ")
   }
 }

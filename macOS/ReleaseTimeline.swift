@@ -34,9 +34,8 @@ struct Release: Identifiable, Equatable {
     let gen: Int
     let market: String
     let source: String
-    let art: String
     let original: String
-    var region: CardRegion? { market == "CHT" ? .taiwan : CardRegion(rawValue: market) }
+    var region: CardRegion? { CardRegion(rawValue: market) }
     var title: String { Game.byID[gameID]?.displayTitle(in: .current) ?? original }
     var id: String { "\(gameID).\(gen).\(market)" }
     let symbol = "gamecontroller"
@@ -60,13 +59,12 @@ private struct ReleaseCatalog {
         let rows = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([Row].self, from: $0) } ?? []
         var days: [String: Double] = [:], byMarket: [String: [Release]] = [:], earliest: [String: Release] = [:]
         for row in rows {
-            guard let game = Game.byID[row.game], let edition = game.editions[row.gen] else { continue }
+            guard let game = Game.byID[row.game], game.editions[row.gen] != nil else { continue }
             if days[row.date] == nil { days[row.date] = isoDay.date(from: row.date).map { $0.timeIntervalSince1970 / 86400 } }
             guard let day = days[row.date] else { continue }
-            let art = edition.presentation[row.market]?.cover ?? edition.catalogCover ?? "c\(row.gen)-\(game.id)"
             let item = Release(date: row.date, day: day, gameID: game.id, gen: row.gen, market: row.market,
                                source: row.source ?? "https://docs.google.com/spreadsheets/d/\(Self.sheets[row.gen-1])/edit",
-                               art: art, original: game.english)
+                               original: game.english)
             byMarket[row.market, default: []].append(item)
             let key = "\(game.id).\(row.gen)"
             // For a simultaneous launch display Japan first, then a stable market code.
@@ -96,21 +94,14 @@ private final class ReleaseImages: ObservableObject {
 
     deinit { queue.cancelAllOperations() }
 
-    func image(for release: Release, fanCovers: Bool, language: GameTitleLanguage) -> NSImage? {
-        let key = fanCovers ? "fan/\(language.rawValue)/\(release.id)" : "original/\(release.art)"
+    func image(for release: Release, fanCovers: Bool, language: GameTitleLanguage, layout: CoverLayout) -> NSImage? {
+        guard let game = Game.byID[release.gameID] else { return nil }
+        let artwork = game.artwork(gen: release.gen, region: release.region, parody: fanCovers, layout: layout, language: language)
+        let key = artwork.cacheKey as String
         if let image = images.object(forKey: key as NSString) { return image }
         guard !missing.contains(key), pending.insert(key).inserted else { return nil }
         queue.addOperation { [weak self] in
-            let image = autoreleasepool { () -> NSImage? in
-                if fanCovers, let game = Game.byID[release.gameID] {
-                    let artwork = game.artwork(gen: release.gen, region: release.region, parody: true,
-                                               layout: .overlay, language: language)
-                    if let fan = artwork.fanStickerThumbnail() { return fan }
-                }
-                guard let url = Bundle.main.url(forResource: release.art, withExtension: "webp", subdirectory: "Catalog/art"),
-                      let face = CardArtwork.thumbnail(at: url, longestSide: 220) else { return nil }
-                return NSImage(cgImage: face, size: .zero)
-            }
+            let image = autoreleasepool { artwork.stickerThumbnail() }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.pending.remove(key)
@@ -197,6 +188,7 @@ final class Timeline: ObservableObject {
 struct VaultReleasePage: View {
     let language: GameTitleLanguage
     let fanCovers: Bool
+    @AppStorage("coverLayout") private var coverLayout: CoverLayout = .overlay
     let wished: Set<WishVersion>
     let addWish: (Release, CardRegion?) -> Void
     let back: () -> Void
@@ -207,7 +199,7 @@ struct VaultReleasePage: View {
     @StateObject private var covers = ReleaseImages()
 
     private func cover(_ release: Release) -> NSImage? {
-        covers.image(for: release, fanCovers: fanCovers, language: language)
+        covers.image(for: release, fanCovers: fanCovers, language: language, layout: coverLayout)
     }
 
     private func marketName(_ code: String) -> String {
@@ -311,7 +303,7 @@ struct VaultReleasePage: View {
             }
     }
     @ViewBuilder private func wishButton(_ release: Release) -> some View {
-        let regions: [CardRegion?] = release.market == "CHT" ? [.hongKong, .taiwan] : [release.region]
+        let regions: [CardRegion?] = release.market == "CHT" ? [.hongKongTaiwan, .hongKong, .taiwan] : [release.region]
         let saved = regions.map { wished.contains(WishVersion(game: release.gameID, gen: release.gen, region: $0)) }
         let complete = saved.allSatisfy { $0 }
         let label = Label(language.text(complete ? "已在心愿单" : "加入心愿单"), systemImage: complete ? "heart.fill" : "heart")

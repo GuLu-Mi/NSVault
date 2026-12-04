@@ -175,11 +175,11 @@ final class ShelfView: NSView {
   private var dragging = false
   var pick: (Int) -> Void = { _ in }
   var detail: () -> Void = {}
-  private var height: CGFloat {
-    if previewOnly { return max(1, min(bounds.height - 44, (bounds.width - 44) * 31 / 21)) }
-    return min(max(bounds.height - 76, 150), 330)
+  private var width: CGFloat {
+    if previewOnly { return max(1, min(bounds.height - 44, (bounds.width - 44) * 31 / 21)) * 21 / 31 }
+    return max(1, min(bounds.height * 0.50, bounds.width * 0.40, 310))
   }
-  private var width: CGFloat { height * (21 / 31) }
+  private var height: CGFloat { width * 31 / 21 }
   override var acceptsFirstResponder: Bool { !previewOnly }
 
   func updatePreview(_ artwork: CardArtwork, generation: Int) {
@@ -374,7 +374,8 @@ final class ShelfView: NSView {
       let scale = 1 - turn * 0.086
       let dx = sign * width * (near * 0.93 + max(0, dist - 1) * 0.34)
       let size = CGRect(x: 0, y: 0, width: width, height: height)
-      c.body.position = CGPoint(x: bounds.midX + dx, y: previewOnly ? bounds.midY : 45 + height / 2)
+      // AppKit measures up from the bottom. Leave a little extra space below for the reflection.
+      c.body.position = CGPoint(x: bounds.midX + dx, y: previewOnly ? bounds.midY : bounds.height * 0.52)
       c.body.zPosition = CGFloat(10 - dist)
       var transform = CATransform3DIdentity
       transform.m34 = -1 / (width * 4.2)
@@ -479,18 +480,17 @@ final class ShelfView: NSView {
     guard !rows.isEmpty, !dragging, e.momentumPhase.isEmpty else { return }
     if e.phase.isEmpty {
       guard delta != 0 else { return }
-      var steps = delta > 0 ? 1 : -1
       if e.hasPreciseScrollingDeltas {
         if e.timestamp - lastWheel > 0.12 || wheelRemainder * delta < 0 { wheelRemainder = 0 }
         lastWheel = e.timestamp
         wheelRemainder += delta
-        steps = Int(wheelRemainder / 32)
-        guard steps != 0 else { return }
-        wheelRemainder -= Double(steps) * 32
+        guard abs(wheelRemainder) >= 32 else { return }
+        wheelRemainder.formTruncatingRemainder(dividingBy: 32)
       } else {
-        steps *= max(1, Int(abs(delta).rounded()))
+        wheelRemainder = 0
       }
-      select(target + steps)
+      // A mouse notch can report several lines of scrolling in one event.
+      select(target + (delta > 0 ? 1 : -1))
       return
     }
     if e.phase.contains(.cancelled) {

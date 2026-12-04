@@ -1,0 +1,26 @@
+{
+  "g-5b0e1ceb3173b8ff": {
+    "1": [
+      {
+        "name": "Limited Run #23 Standard Edition",
+        "aliases": ["Limited Run Games", "Limited Run版", "LRG", "LRG版", "标准版", "標準版", "普通版", "通常版", "일반판"],
+        "source": "https://limitedrungames.com/products/switch-limited-run-23-celeste-preorder"
+      },
+      {
+        "name": "Limited Run #23 Collector's Edition",
+        "aliases": ["Limited Run Games", "Limited Run版", "LRG", "LRG版", "Collectors Edition", "收藏版", "典藏版", "コレクターズ", "컬렉터즈"],
+        "source": "https://limitedrungames.com/products/switch-limited-run-23-celeste-collectors-edition-preorder"
+      },
+      {
+        "name": "Fangamer Standard Edition",
+        "aliases": ["Fangamer版", "标准版", "標準版", "普通版", "通常版", "일반판"],
+        "source": "https://www.fangamer.com/products/celeste-physical-game"
+      },
+      {
+        "name": "Fangamer Deluxe Edition",
+        "aliases": ["Fangamer版", "豪华版", "豪華版", "デラックス", "디럭스"],
+        "source": "https://www.fangamer.com/products/celeste-deluxe-edition-game"
+      }
+    ]
+  }
+}
