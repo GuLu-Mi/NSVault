@@ -14,6 +14,10 @@ collection.json
 # Optional local media and catalog
 /assets/*
 !/assets/sounds/
+!/assets/botwus.webp
+!/assets/botw2.webp
+!/assets/overlay-botwus.webp
+!/assets/overlay-botw2.webp
 /artwork/
 /catalog/art/
 /catalog/fan-art/
@@ -29,3 +33,5 @@ collection.json
 
 !/catalog/featured-covers.json
 !/catalog/physical-editions.json
+
+windows/src-tauri/binaries/

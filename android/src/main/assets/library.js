@@ -1,3 +1,4 @@
+import {isCustomID,validCustom} from './custom-card.js';
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export const currencies = ['CNY','HKD','USD','JPY','KRW'];
 const markets = ['','JPN','USA','EUR','TW','HK','KOR','ASI','AUS','CHN','CHT'];
@@ -6,6 +7,17 @@ export const physicalEditionKey = value => (value || '').normalize('NFKC').trim(
 const wishKey = item => JSON.stringify([item.release,item.region||'',physicalEditionKey(item.physicalEdition)]);
 function check(ok) {
   if (!ok) throw new Error('文件中有无法识别的收藏记录，请检查备份文件。');
+}
+// Keep the original instant (including seconds and DST offset) when only other fields change.
+export function editAddedTime(input, initial){
+  const date = new Date(initial ?? NaN);
+  const local = Number.isFinite(date.getTime())
+    ? new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16) : '';
+  input.value = local;
+  return () => input.value === local ? initial ?? null : input.value ? new Date(input.value).getTime() : null;
+}
+export function displayAddedTime(value,language){
+  return value == null ? '' : new Date(value).toLocaleString(language,{dateStyle:'medium',timeStyle:'short'});
 }
 export function money(value, currency) {
   if (!currencies.includes(currency)) throw new Error('请选择币种');
@@ -24,6 +36,7 @@ export function exportBackup(records) {
   for (const entry of records) {
     const sep=entry.release.lastIndexOf('.');
     const base={id:entry.id,game:entry.release.slice(0,sep),gen:Number(entry.release.slice(sep+1))};
+    if(entry.custom)base.custom=entry.custom;
     if(entry.region==='CHT')base.catalogMarket='CHT';
     else if(entry.region)base.region=entry.region;
     if(entry.printedCode)base.printedCode=entry.printedCode;
@@ -39,10 +52,10 @@ export function exportBackup(records) {
     }
   }
   const hasEdition=rows.some(r=>r.physicalEdition)||wishes.some(r=>r.physicalEdition);
-  return {version:hasEdition?5:rows.some(r=>r.targetPrice)?4:3,rows,wishes};
+  return {version:records.some(r=>r.custom)?6:hasEdition?5:rows.some(r=>r.targetPrice)?4:3,rows,wishes};
 }
 export function importBackup(doc,catalog){
-  check(doc&&[1,2,3,4,5].includes(doc.version)&&Array.isArray(doc.rows)&&(doc.version<3||Array.isArray(doc.wishes)));
+  check(doc&&[1,2,3,4,5,6].includes(doc.version)&&Array.isArray(doc.rows)&&(doc.version<3||Array.isArray(doc.wishes)));
   const ids=new Set(),wishVersions=new Set();
   const aliases=new Map();
   for(const release of catalog.values()) for(const old of release.legacyIDs||[]) aliases.set(old,release.game);
@@ -55,9 +68,11 @@ export function importBackup(doc,catalog){
     let game=aliases.get(value.game)||value.game;
     if(!wish&&game==='g-a000c07708943d1c'&&value.gen===1&&/^LA-H-A724A-JPN[0-9]?$/i.test(value.printedCode||''))game='g-4a15a008974b83ca';
     const id=value.id.toUpperCase(),release=game+'.'+value.gen,region=value.region??(value.catalogMarket==='CHT'?'CHT':'');
-    check(!ids.has(id)&&catalog.has(release)&&markets.includes(region));ids.add(id);
+    check(!ids.has(id)&&markets.includes(region));
+    check(isCustomID(game)?validCustom(value.custom):catalog.has(release)&&value.custom==null);ids.add(id);
     const currency=value.currency??'CNY';check(currencies.includes(currency));
     const record={id,release,region,wish,currency};
+    if(value.custom)record.custom=value.custom;
     check(value.physicalEdition==null||typeof value.physicalEdition==='string');
     if(value.physicalEdition?.trim())record.physicalEdition=value.physicalEdition.trim();
     if(wish){

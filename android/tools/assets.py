@@ -14,6 +14,7 @@ desktop = '--windows' in sys.argv
 out = root / ('windows/public/library' if desktop else 'android/build/generated/vaultAssets')
 media = root if (root/'assets/catalog-shell1.webp').exists() else root/'.build/covers'
 out.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(root/'sync/vendor/github.com/skip2/go-qrcode/LICENSE',out/'QR-LICENSE.txt')
 win = root / 'windows'
 if not desktop:
     for group in ['models']:
@@ -44,7 +45,11 @@ bounds = read('catalog/content-bounds.json')
 featured = read('catalog/featured-covers.json')
 fan_titles = read('catalog/fan-titles.json')
 physical_editions = read('catalog/physical-editions.json')
-def cover_art(cover, generation):
+packed = root / '.build/packaged-covers'
+subprocess.run([sys.executable, str(root / 'tools/package-covers.py')], check=True)
+cover_aliases = json.loads((packed/'aliases.json').read_text())
+
+def cover_art(cover):
     result = {}
     if not cover.startswith(('c1-', 'c2-')):
         result['whole'] = True
@@ -55,14 +60,15 @@ def cover_art(cover, generation):
             if src.exists():
                 relative = 'templates/'+src.name
                 result[field] = relative
-                artwork.add((src,out/relative,generation))
+                artwork.add((src,out/relative))
         return result
     for field, folder in [('original', 'art'), ('fan', 'fan-art')]:
         relative = folder + '/' + cover + '.webp'
-        source = media / 'catalog' / relative
+        relative = cover_aliases.get(relative, relative)
+        source = packed / relative
         if source.exists():
             result[field] = relative
-            artwork.add((source, out / relative, generation))
+            artwork.add((source, out / relative))
             if field == 'original' and cover in bounds:
                 with Image.open(source) as image:
                     result['bounds'] = [v/image.height for v in bounds[cover]]
@@ -77,10 +83,10 @@ for r in read('catalog/release-dates.json'):
     if key not in entries:
         codes = {k:next((v['code'] for v in vs if v.get('code')), '') for k,vs in edition['regions'].items()}
         cover = edition.get('cover', 'c' + str(r['gen']) + '-' + game['id'])
-        art = cover_art(featured.get(game['id'],{}).get(str(r['gen']),cover), r['gen'])
+        art = cover_art(featured.get(game['id'],{}).get(str(r['gen']),cover))
         regional = {}
         for market, presentation in edition.get('presentation', {}).items():
-            regional_art = cover_art(presentation['cover'], r['gen']) if presentation.get('cover') else {}
+            regional_art = cover_art(presentation['cover']) if presentation.get('cover') else {}
             if presentation.get('package'):
                 regional_art['package'] = presentation['package']
             if regional_art:
@@ -110,7 +116,7 @@ for gen in (1,2):
     shutil.copy2(media/f'assets/catalog-shell{gen}.webp',out/f'shell{gen}.webp')
 
 def prepare_face(job):
-    src,dst,_ = job
+    src,dst = job
     thumb = out/'thumbs'/dst.relative_to(out)
     stamp = max(src.stat().st_mtime,Path(__file__).stat().st_mtime)
     if all(p.exists() and p.stat().st_mtime >= stamp for p in (dst,thumb)):
@@ -130,3 +136,11 @@ def prepare_face(job):
 
 with ThreadPoolExecutor(max_workers=8) as workers:
     list(workers.map(prepare_face,artwork))
+
+# Drop orphaned outputs after a catalog change or the introduction of an alias.
+current = {dst.relative_to(out) for _,dst in artwork}
+for folder in ('art', 'fan-art', 'templates'):
+    for prefix in [out, out/'thumbs']:
+        for old in (prefix/folder).glob('*.webp'):
+            if old.relative_to(prefix) not in current:
+                old.unlink()

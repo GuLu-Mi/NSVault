@@ -14,18 +14,18 @@ enum CollectionSort: String, CaseIterable {
 
   func ordered(_ rows: [CopyRecord], ascending: Bool, language: GameTitleLanguage) -> [CopyRecord] {
     let locale = Locale(identifier: language.rawValue)
-    // Offsets preserve the insertion order of older backups without inventing dates.
-    return rows.enumerated().sorted { lhs, rhs in
-      let a = lhs.element, b = rhs.element
+    return rows.sorted { a, b in
       switch self {
       case .added:
-        if let left = a.addedAt, let right = b.addedAt, left != right {
-          return ascending ? left < right : left > right
+        if let left = a.addedAt, let right = b.addedAt {
+          let x = (left.timeIntervalSince1970 * 1000).rounded()
+          let y = (right.timeIntervalSince1970 * 1000).rounded()
+          if x != y { return ascending ? x < y : x > y }
         }
         if (a.addedAt == nil) != (b.addedAt == nil) { return ascending ? a.addedAt == nil : b.addedAt == nil }
-        return ascending ? lhs.offset < rhs.offset : lhs.offset > rhs.offset
       case .price:
         if (a.paidUnrecorded == true) != (b.paidUnrecorded == true) { return a.paidUnrecorded != true }
+        if a.paidUnrecorded == true { break }
         if a.currency != b.currency { return a.currency.rawValue < b.currency.rawValue }
         if a.cents != b.cents { return ascending ? a.cents < b.cents : a.cents > b.cents }
       case .purchased:
@@ -36,8 +36,8 @@ enum CollectionSort: String, CaseIterable {
           options: [.numeric, .caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: locale)
         if order != .orderedSame { return ascending ? order == .orderedAscending : order == .orderedDescending }
       }
-      return lhs.offset < rhs.offset
-    }.map(\.element)
+      return a.id.uuidString < b.id.uuidString
+    }
   }
 }
 

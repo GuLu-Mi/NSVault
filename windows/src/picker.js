@@ -49,12 +49,18 @@ export function createPicker(menu) {
     commit = apply;
     search = '';
     menu.setAttribute('aria-labelledby', document.getElementById(trigger.id+'Label') ? trigger.id+'Label' : trigger.id);
-    menu.replaceChildren(...items.map(({value, label}, i) => {
+    menu.replaceChildren(...items.map(({value, label, detail}, i) => {
       const row = document.createElement('div');
       row.id = menu.id + '-choice-' + i;
       row.setAttribute('role','option');
       row.setAttribute('aria-selected', String(value === selected));
       row.textContent = label;
+      if (detail && detail.toLocaleLowerCase() !== label.toLocaleLowerCase()) {
+        const caption = document.createElement('small');
+        caption.textContent = detail;
+        row.append(caption);
+        row.setAttribute('aria-label', label);
+      }
       row.onclick = () => choose(i);
       return row;
     }));

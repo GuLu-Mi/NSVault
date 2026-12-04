@@ -4,11 +4,15 @@ android {
     compileSdk 36
     defaultConfig {
         applicationId 'app.nsvault.android.preview'
+        manifestPlaceholders = [vaultAppLabel: 'NS Vault']
         minSdk 28
         targetSdk 35
-        versionCode 9
-        versionName '0.3.0'
+        versionCode 10
+        versionName '0.4.0'
     }
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("generated/syncLibs"))
+    packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += ["**/libvaultsync.so"]
     buildFeatures { buildConfig true }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/vaultAssets'))
 }
@@ -17,3 +21,12 @@ def prepare = tasks.register('prepareVaultAssets', Exec) {
     commandLine 'python3', 'android/tools/assets.py'
 }
 tasks.named('preBuild') { dependsOn prepare }
+
+def buildSync = tasks.register('buildVaultSync', Exec) {
+    workingDir rootDir.parentFile
+    inputs.files(fileTree('../sync') { include '*.go', 'go.mod', 'go.sum', 'build.py', 'vendor/**' })
+    def destination = layout.buildDirectory.dir("generated/syncLibs")
+    outputs.dir(destination)
+    commandLine 'python3', 'sync/build.py', 'android', destination.get().asFile.absolutePath
+}
+tasks.named('preBuild') { dependsOn buildSync }

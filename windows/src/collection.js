@@ -1,21 +1,25 @@
+import {compareCopies} from '../../android/src/main/assets/collection-sort.js';
+import {generationFilter as createGenerationFilter} from '../../android/src/main/assets/generation-filter.js';
+import {enterCustomCard,savedCustomReleases} from '../../android/src/main/assets/custom-card.js';
 import {t} from './desktop-locale.js';
 import {ranked,searchEntry} from '../../android/src/main/assets/catalog-search.js';
 import {createPicker} from './picker.js';
 import {language,defaultCurrency,gameTitle} from '../../android/src/main/assets/locale.js';
 import {cardLabel,faceElement} from '../../android/src/main/assets/card-face.js';
-import {importBackup,mergeBackup,exportBackup,money,currencies,physicalEditionKey} from '../../android/src/main/assets/library.js';
+import {editAddedTime,importBackup,mergeBackup,exportBackup,money,currencies,physicalEditionKey} from '../../android/src/main/assets/library.js';
 
-const key='vault-library-v1';
+import {readLibrary,writeLibrary} from './library-storage.js';
 const get=id=>document.getElementById(id);
 export const regions={'':'地区未记录',JPN:'日版',USA:'美版',EUR:'欧版',ASI:'亚洲版',CHT:'港台版',TW:'台版',HK:'港版',KOR:'韩版',AUS:'澳版',CHN:'国行版'};
 export const releases=await fetch('./library/releases.json').then(r=>r.json());
 export const catalog=new Map(releases.map(r=>[r.id,r]));
 // Keep the same initial IDs as macOS so transferring a sample backup does not duplicate it.
 const samples = [['metroid.1',219],['animal.1',259],['kong.2',378],['tears.2',399],['odyssey.1',239],['kart.2',428],['breath.1',269]];
-const saved = localStorage.getItem(key);
+const saved = await readLibrary();
 export const records = saved === null ? samples.filter(([id])=>catalog.has(id)).map(([release,price],i)=>({
   id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'), release, region:'', currency:'CNY', paid:money(String(price),'CNY')
-})) : JSON.parse(saved);
+})) : saved;
+for(const release of savedCustomReleases(records))catalog.set(release.id,release);
 export const wish=new URL(location.href).searchParams.get('tab')==='wish';
 const integerFormat=new Intl.NumberFormat(language);
 const decimalFormat=new Intl.NumberFormat(language,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -50,17 +54,19 @@ function sidebarSummary(current=rows) {
 export {sidebarSummary};
 get(wish?'wishTab':'shelfTab').setAttribute('aria-current','page');
 get('search').placeholder=t(wish?'搜索心愿单':'搜索我的收藏');
-function save(next,tab=wish,id=''){
-  try {localStorage.setItem(key,JSON.stringify(next))}
+async function save(next,tab=wish,id='',fromSync=false){
+  try {await writeLibrary(next)}
   catch {alert(t('保存失败，请检查设备剩余空间后重试。'));return}
+  document.dispatchEvent(new Event('vault-sync-dirty'));
   if(id)sessionStorage.setItem(tab?'selected-wish':'selected-copy',id);
   if(tab!==wish){location.search=tab?'?tab=wish':'';return}
   records.splice(0,records.length,...next);
-  indexPersonalEditions();
+  updateCustomGames();indexPersonalEditions();
   rows.splice(0,rows.length,...records.filter(item=>catalog.has(item.release)&&Boolean(item.wish)===wish).map(describe));
-  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  if(!fromSync)for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   get('export').disabled=!records.length;
   document.dispatchEvent(new CustomEvent('vault-library-change',{detail:{selected:id}}));
+  return true;
 }
 get('import').onclick=()=>get('backupFile').click();
 get('backupFile').onchange=async e=>{
@@ -105,9 +111,20 @@ function indexPersonalEditions(){
   }
 }
 for(const game of games)game.lookup=searchEntry(game.editions[0],game.name,game.terms);
-indexPersonalEditions();
+function updateCustomGames(){
+  for(let i=games.length-1;i>=0;i--){
+    const release=games[i].editions[0];
+    if(release.custom){catalog.delete(release.id);group.delete(release.game);games.splice(i,1)}
+  }
+  for(const release of savedCustomReleases(records)){
+    const g={name:release.name,editions:[release],terms:[release.name],lookup:searchEntry(release,release.name)};
+    catalog.set(release.id,release);group.set(release.game,g);games.push(g);
+  }
+}
+updateCustomGames();indexPersonalEditions();
 let game, edition, region, currency, targetCurrency, editing, toWish;
-let hits=[], visibleGames=0, generationFilter=0;
+let hits=[], visibleGames=0;
+const generationFilter=createGenerationFilter(get('addGen'),filter);
 const currencyNames=new Intl.DisplayNames([language],{type:'currency'});
 const picker=createPicker(get('pickerMenu'));
 function setRegion(value){
@@ -156,7 +173,7 @@ function chooseGame(choice){
       input.onchange=()=>selectEdition(item);
       span.textContent='NS'+item.gen;label.append(input,span);return label;
     }));
-    selectEdition(game.editions.find(r=>r.gen===generationFilter)||game.editions[0]);
+    selectEdition(game.editions.find(r=>r.gen===generationFilter.value)||game.editions[0]);
   }
   showPicker(false);get('market').focus();
 }
@@ -175,17 +192,18 @@ function moreGames(){
 get('moreGames').onclick=moreGames;
 function filter(){
   const q=norm(get('find').value);
-  hits=ranked(generationFilter?games.filter(g=>g.editions.some(r=>r.gen===generationFilter)):games,q,g=>g.lookup);
+  hits=ranked(generationFilter.value?games.filter(g=>g.editions.some(r=>r.gen===generationFilter.value)):games,q,g=>g.lookup);
   visibleGames=0;get('gameResults').replaceChildren();moreGames();
   get('noGames').hidden=hits.length!==0;
   get('gameResults').parentElement.scrollTop=0;
 }
+let readAddedAt;
 export function openEditor({row=null,release=null,market='',wishlist=wish,query=''}={}){
-  editing=row;toWish=wishlist;generationFilter=0;
-  updateGenControl();
+  editing=row;toWish=wishlist;generationFilter.reset();
   get('editor').querySelector('form').reset();get('formError').textContent='';
   game=null;edition=null;
   const converting=row?.wish&&!wishlist;
+  readAddedAt=editAddedTime(get('addedAt'),!row||converting?Date.now():row.addedAt);
   get('editorTitle').textContent=t(row?(converting?'转入收藏':wishlist?'编辑心愿':'编辑卡带'):wishlist?'加入心愿单':'添加到收藏');
   get('amountLabel').textContent=t(wishlist?'目标价':'入手价');
   get('purchaseFields').hidden=wishlist;get('pickGame').hidden=!!row;
@@ -202,13 +220,9 @@ export function openEditor({row=null,release=null,market='',wishlist=wish,query=
     get('physicalEdition').value=row?.physicalEdition||'';
   }else{get('find').value=query;filter();showPicker(true);get('find').focus()}
 }
-function updateGenControl(){
-  const buttons=['全部','NS1','NS2'].map((label,gen)=>{
-    const b=document.createElement('button');b.type='button';b.textContent=t(label);b.setAttribute('aria-pressed',String(gen===generationFilter));
-    b.onclick=()=>{generationFilter=gen;updateGenControl();filter()};return b;
-  });
-  get('addGen').replaceChildren(...buttons);
-}
+get('customAdd').onclick=()=>enterCustomCard(t,get('find').value,generationFilter.value,release=>{
+  chooseGame({name:release.name,editions:[release],terms:[release.name]});
+});
 get('addCard').onclick=()=>openEditor();
 get('fanPreview').onclick=()=>{
   get('previewFace').replaceChildren(faceElement({release:edition,region,code:get('printed').value||cardLabel(edition,region),fan:true,language,base:'./library/'}));
@@ -238,11 +252,12 @@ get('editor').querySelector('form').onsubmit=e=>{
     }
     const previous=records.find(r=>r.id===editing?.id);
     const entry={...previous,id:previous?.id||crypto.randomUUID().toUpperCase(),wish:toWish,release,region,currency,printedCode};
+    if(edition.custom)entry.custom=edition.custom;
     if(physicalEdition)entry.physicalEdition=physicalEdition;else delete entry.physicalEdition;
     if(toWish)entry.target=value;
     else{
       entry.paid=value;entry.target=money(get('targetAmount').value,targetCurrency);
-      if(!previous||previous.wish)entry.addedAt=Date.now();
+      entry.addedAt=readAddedAt();
       for(const field of ['acquired','source','note'])entry[field]=get(field).value.trim();
     }
     const next=previous?records.map(r=>r.id===entry.id?entry:r):[...records,entry];
@@ -261,28 +276,22 @@ export async function removeRecord(row){
   if(await confirmAction(action,row.title,action))save(records.filter(r=>r.id!==row.id));
 }
 export function ordered(list,field,asc){
-  const sign=asc?1:-1;
-  return list.map((row,i)=>({row,i})).sort((a,b)=>{
-    const x=a.row,y=b.row;
-    if(field==='added')return sign*((x.addedAt??-Infinity)-(y.addedAt??-Infinity)||a.i-b.i);
-    if(field==='name')return sign*collator.compare(x.title,y.title);
-    if(field==='purchased'){
-      if(!x.acquired!==!y.acquired)return x.acquired?-1:1;
-      return sign*(x.acquired||'').localeCompare(y.acquired||'');
-    }
-    const [cx,px]=(x.paid||((x.currency||'CNY')+' 0')).split(' ');
-    const [cy,py]=(y.paid||((y.currency||'CNY')+' 0')).split(' ');
-    return cx.localeCompare(cy)||sign*(Number(px)-Number(py));
-  }).map(item=>item.row);
+  return [...list].sort((a,b)=>compareCopies(a,b,field,asc?1:-1,collator));
 }
 
-export function addTimelineWish(release,region){
+export async function addTimelineWish(release,region){
   if(records.some(r=>r.wish&&r.release===release&&r.region===region&&!physicalEditionKey(r.physicalEdition)))return false;
   const wishRecord={id:crypto.randomUUID().toUpperCase(),wish:true,release,region,currency:defaultCurrency,addedAt:Date.now()};
-  try{localStorage.setItem(key,JSON.stringify([...records,wishRecord]))}
+  try{await writeLibrary([...records,wishRecord])}
   catch{alert(t('保存失败，请检查设备剩余空间后重试。'));return false}
   records.push(wishRecord);
+  document.dispatchEvent(new Event('vault-sync-dirty'));
   if(wish)rows.push(describe(wishRecord));
   get('export').disabled=false;
   return true;
 }
+
+import {deviceSync} from '../../android/src/main/assets/device-sync.js';
+deviceSync({host:get('deviceSync'),t,read:()=>exportBackup(records),titleFor:id=>{const r=catalog.get(id+'.1')||catalog.get(id+'.2');return r?gameTitle(r):id},
+ blocked:()=>!!document.querySelector('dialog[open]:not(#settings)'),
+ apply:async doc=>{if(!await save(importBackup(doc,catalog),wish,'',true))throw Error('storage')}});

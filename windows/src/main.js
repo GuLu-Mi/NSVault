@@ -1,9 +1,14 @@
 import {t,localize} from './desktop-locale.js';
 import './styles.css';
+import '../../android/src/main/assets/generation-filter.css';
+import '../../android/src/main/assets/album.css';
+import './settings.css';
 import '../../android/src/main/assets/card-gloss.css';
 import {bindCardGloss} from '../../android/src/main/assets/card-gloss.js';
 import {paintFace,faceElement} from '../../android/src/main/assets/card-face.js';
 import {searchRecordEntry,searchRank,searchQuery} from '../../android/src/main/assets/catalog-search.js';
+import {displayAddedTime} from '../../android/src/main/assets/library.js';
+import {mediaIcon} from '../../android/src/main/assets/media-icons.js';
 import {language} from '../../android/src/main/assets/locale.js';
 import {catalog,rows,wish,heading,regions,ordered,openEditor,removeRecord,priceText,sidebarSummary} from './collection.js';
 import {preferences,play} from './preferences.js';
@@ -35,6 +40,7 @@ function typeOf(row){
   const r=row.edition,market=['HK','TW'].includes(row.region)?'CHT':row.region;
   const pressings=r.variants[market]||Object.values(r.variants).flat();
   const types=new Set(pressings.map(v=>v.format));
+  if(r.custom)return t('实体游戏卡');
   const kind=pressings.find(v=>v.code===row.code)?.format||(types.size===1?[...types][0]:'varies');
   return t(({original:'实体游戏卡',switch2:'实体游戏卡',enhanced:'实体游戏卡（含二代升级内容）',gameKey:'游戏钥匙卡'})[kind]||'卡带类型因发行版而异');
 }
@@ -53,7 +59,11 @@ function releaseInfo(row){
 localize();preferences();
 $('shelfTitle').textContent=heading;$('appVersion').textContent=version;setupUpdates();
 $('settingsOpen').onclick=()=>$('settings').showModal();
-for(const b of document.querySelectorAll('.dismiss'))b.onclick=()=>b.closest('dialog').close();
+for (const close of document.querySelectorAll('button.dismiss')) {
+  close.append(mediaIcon('close'));
+  close.title = close.getAttribute('aria-label');
+  close.onclick = () => close.closest('dialog').close();
+}
 document.addEventListener('keydown',e=>{if(e.key==='Tab'||e.key.startsWith('Arrow'))document.documentElement.dataset.keyboard='true'},true);
 document.addEventListener('pointerdown',()=>{delete document.documentElement.dataset.keyboard},true);
 mode.checked=localStorage.getItem('preview-illustrations')==='true';
@@ -84,11 +94,13 @@ function showWish(row){
   };
   face.onpointerleave=()=>{face.style.transform=''};
   const summary=document.createElement('div');
-  summary.append(tag('small','NS'+row.generation+' · '+row.marketName),tag('h2',row.title));
+  const titleRow=document.createElement('div');titleRow.className='wish-title';
+  titleRow.append(tag('h2',row.title),button('已入手，转入收藏',()=>openEditor({row,wishlist:false})));
+  summary.append(tag('small','NS'+row.generation+' · '+row.marketName),titleRow);
   if(row.english!==row.title)summary.append(tag('p',row.english));
   summary.append(metadata([['卡带类型',typeOf(row)],['卡面编号',row.code],...(row.physicalEdition?[['实体版本',row.physicalEdition]]:[]),['目标价',priceText(row,true)]]));
   const actions=document.createElement('div');actions.className='actions';
-  actions.append(button('已入手，转入收藏',()=>openEditor({row,wishlist:false})),button('编辑心愿',()=>openEditor({row})),button('移除心愿',()=>removeRecord(row)));
+  actions.append(button('编辑心愿',()=>openEditor({row})),button('移除心愿',()=>removeRecord(row)));
   summary.append(actions);hero.append(preview,summary);panel.replaceChildren(hero,releaseInfo(row));
 }
 function select(index){
@@ -144,6 +156,13 @@ function rebuild(){
     $('title').textContent=t('收藏中没有匹配的卡带');$('counter').textContent=$('english').textContent='';$('pricePanel').hidden=true;
   }
 }
+import {showAlbum,closeAlbum,dismissAlbumLayer} from '../../android/src/main/assets/album.js';
+function setAlbumPreviewOpen(open) {
+  window.__TAURI_INTERNALS__?.invoke('set_album_preview_open', {open}).catch(console.error);
+}
+window.vaultAlbumBack = () => {
+  if (!dismissAlbumLayer()) setAlbumPreviewOpen(false);
+};
 async function detail(row){
   if(!row)return;
   const id=++request;
@@ -154,11 +173,15 @@ async function detail(row){
   const fields=[['卡带类型',typeOf(row)]];
   const market=['HK','TW'].includes(row.region)?'CHT':row.region;
   const physical=row.physicalEdition||row.edition.regional[market]?.package;if(physical)fields.push(['实体版本',t(physical)]);
-  if(!row.timeline&&!row.wish)fields.push(['目标价',row.target],['购买日期',row.acquired],['购买渠道',row.source],['备注',row.note]);
+  if(!row.timeline&&!row.wish)fields.push(['目标价',row.target],['上架时间',displayAddedTime(row.addedAt,language)],['购买日期',row.acquired],['购买渠道',row.source],['备注',row.note]);
   $('detailFields').replaceChildren(metadata(fields));
-  if(row.timeline||row.wish)$('detailFields').append(releaseInfo(row));
+  if((row.timeline||row.wish)&&!row.edition.custom)$('detailFields').append(releaseInfo(row));
+  $('detailAcquire').hidden=!row.wish;
+  $('detailAcquire').onclick=row.wish?()=>openEditor({row,wishlist:false}):null;
+  $('gameAlbum').hidden=!!row.wish;
+  if(row.wish)closeAlbum($('gameAlbum'));else showAlbum($('gameAlbum'),row.edition.game,t,setAlbumPreviewOpen);
   $('viewer').querySelector('.flat-preview')?.remove();$('status').textContent=t('正在载入模型…');
-  dialog.showModal();play('open-card');
+  dialog.showModal();dialog.querySelector('.info').scrollTop=0;play('open-card');
   if(document.documentElement.dataset.keyboard)$('viewer').focus({preventScroll:true});
   try{
     const {Viewer}=await import('./viewer.js');if(id!==request)return;
@@ -169,7 +192,7 @@ async function detail(row){
     const face=faceElement(spec(row));face.className='flat-preview';$('viewer').append(face);$('status').textContent=t('当前设备显示卡带正面');
   }
 }
-$('close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{request++;viewer?.close();play('close-card')});
+dialog.addEventListener('close',()=>{closeAlbum($('gameAlbum'));request++;viewer?.close();play('close-card')});
 $('open').onclick=()=>detail(selected);$('editRow').onclick=()=>openEditor({row:selected});$('removeRow').onclick=()=>removeRecord(selected);
 $('prev').onclick=()=>shelf.select(shelf.target-1);$('next').onclick=()=>shelf.select(shelf.target+1);
 $('search').oninput=rebuild;

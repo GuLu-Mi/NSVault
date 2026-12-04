@@ -1,6 +1,6 @@
-# NS Vault Windows 0.3.0
+# NS Vault Windows 0.4.0
 
-[下载 Windows 0.3.0 x64 安装程序](https://github.com/GuLu-Mi/NSVault/releases/download/v0.3.0/NSVault-Windows-0.3.0-x64-setup.exe)。装过预览版可直接运行安装程序升级。
+[下载 Windows 0.4.0 x64 安装程序](https://github.com/GuLu-Mi/NSVault/releases/download/v0.4.0/NSVault-Windows-0.4.0-x64-setup.exe)。装过预览版可直接运行安装程序升级。
 
 陈列架初次打开时有七张可编辑的示例卡带。在左侧切换陈列架和心愿单，或从顶部进入发售时间线。左右拖动、滚动鼠标或按方向键可以切换展示的卡带，点击居中卡带可查看 3D 模型。
 
@@ -10,7 +10,7 @@
 
 ## Windows x64 构建
 
-需要 Node.js 22.12 或更高版本、Python 3 和 Pillow、Rust MSVC 工具链、Visual Studio C++ Build Tools 及 WebView2。从项目根目录用 Git Bash 运行以下命令，下载卡面资源并构建。
+需要 Go 1.22+、Node.js 22.12 或更高版本、Python 3 和 Pillow、Rust MSVC 工具链、Visual Studio C++ Build Tools 及 WebView2。从项目根目录用 Git Bash 运行以下命令，下载卡面资源并构建。
 
 ```shell
 bash macOS/prepare-covers.sh

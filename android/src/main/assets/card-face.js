@@ -14,13 +14,25 @@ function load(url){
  if(images.size>28)images.delete(images.keys().next().value);
  return ready;
 }
+// Apply a small edge correction only to low-resolution print artwork, before the text layer.
+function coverDetailFilter() {
+ const id='vault-cover-detail';
+ if(!document.getElementById(id)){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('width','0');svg.setAttribute('height','0');
+  svg.style.position='absolute';svg.style.pointerEvents='none';svg.setAttribute('aria-hidden','true');
+  svg.innerHTML='<defs><filter id="vault-cover-detail" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0" preserveAlpha="true"/></filter></defs>';
+  document.body.append(svg);
+ }
+ return 'url(#'+id+')';
+}
 export function cardLabel(release,region){
  const market=['HK','TW'].includes(region)?'CHT':region;
  const variants=release.variants[market]||[];
  const codes=[...new Set(variants.map(v=>v.code).filter(Boolean))];
  if(codes.length===1)return codes[0];
  const kinds=[...new Set((variants.length?variants:Object.values(release.variants).flat()).map(v=>v.format))];
- const kind=kinds.length===1?kinds[0]:'varies';
+ const kind=release.custom?(release.gen===1?'original':'switch2'):kinds.length===1?kinds[0]:'varies';
  return kind==='original'?'LA-H-XXXXX-'+(market||'XXX'):({switch2:'LB',enhanced:'LN',gameKey:'LP',varies:'LX'}[kind]+'-XXXXX-'+(market||'XXX')+'-X');
 }
 function writeCaption(ctx,text,size,bottom,weight){
@@ -51,14 +63,17 @@ export async function paintFace({release,region,code,fan,crop,language,base=''},
  const thumbnail=small&&width<=192&&!(crop&&!parody&&art.bounds);
  const [shell,image]=await Promise.all([
   art.whole&&path?null:load(base+'shell'+release.gen+'.webp'),
-  path?load(base+(thumbnail?'thumbs/':'')+path):null
+  release.custom?.cover?load('data:image/jpeg;base64,'+release.custom.cover):path?load(base+(thumbnail?'thumbs/':'')+path):null
  ]);
  const canvas=document.createElement('canvas');
+ // Preserve the native sticker resolution through subsequent 3D transforms.
+ if(image&&!small)width=Math.min(1344,Math.max(width,Math.ceil(image.naturalWidth*(art.whole?1:672/576))));
  canvas.width=width;canvas.height=Math.round(width*992/672);
  const ctx=canvas.getContext('2d');
  ctx.imageSmoothingQuality='high';
  ctx.scale(canvas.width/672,canvas.height/992);
  if(shell)ctx.drawImage(shell,0,0,672,992);
+ if(!small && image && image.naturalWidth<=720)ctx.filter=coverDetailFilter();
  if(image && art.whole)ctx.drawImage(image,0,0,672,992);
  if(image && !art.whole){
   ctx.save();ctx.beginPath();ctx.roundRect(48,71,576,804,27);ctx.clip();
@@ -70,6 +85,8 @@ export async function paintFace({release,region,code,fan,crop,language,base=''},
   }else ctx.drawImage(image,48,71,576,718);
   ctx.restore();
  }
+ ctx.filter='none';
+ if(release.custom&&!image)writeCaption(ctx,release.custom.name,52,530,600);
  if(parody){
   const name=lang=>((lang==='ja'||lang==='ko')&&release.titles[lang])||release.fanTitles?.[lang]||release.titles[lang]||release.english;
   const y=writeCaption(ctx,name(language),64,769,600);
@@ -96,7 +113,9 @@ class VaultFace extends HTMLElement{
  setFace(spec,small=false){this.spec=spec;this.small=small;this.pixelWidth=0;if(this.visible)this.draw()}
  async draw(){
   if(!this.spec||!this.clientWidth)return;
-  const width=Math.min(1344,Math.ceil(this.clientWidth*devicePixelRatio));
+  // Keep a full label for tilted faces. Tiny list thumbnails only need display resolution.
+  const pixels = Math.ceil(this.clientWidth * devicePixelRatio);
+  const width = this.small ? Math.min(1344, pixels) : Math.min(1344, Math.max(672, Math.ceil(pixels * 1.25)));
   if(width===this.pixelWidth)return;
   this.pixelWidth=width;
   const token=++this.token,canvas=await paintFace(this.spec,this.small,width);

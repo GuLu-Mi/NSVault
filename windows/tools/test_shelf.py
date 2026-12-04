@@ -66,6 +66,17 @@ def check_shelf(page):
         expect(viewer).to_have_css("outline-style", "none")
         page.keyboard.press("Escape")
         expect(page.locator("#cartridge")).to_be_hidden()
+        page.locator("#open").click()
+        close = page.locator("#cartridge .dismiss")
+        info = page.locator("#cartridge .info")
+        # Model a long note so even the large test window needs to scroll.
+        page.locator("#detailFields dd").last.evaluate("e => e.textContent = 'A long collection note. '.repeat(250)")
+        before = close.bounding_box()
+        assert info.evaluate("e => { e.scrollTop = e.scrollHeight; return e.scrollTop > 0 }")
+        assert close.bounding_box() == before
+        assert before["y"] + before["height"] <= info.bounding_box()["y"]
+        close.click(position={"x": 3, "y": 3})
+        expect(page.locator("#cartridge")).to_be_hidden()
 
 
 def check_entry_prices(page):

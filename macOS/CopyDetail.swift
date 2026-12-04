@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CopyDetail: View {
   let row: CopyRecord
+  let size, previewSize: CGSize
   let language: GameTitleLanguage
   let parody: Bool
   let layout: CoverLayout
@@ -27,7 +28,7 @@ struct CopyDetail: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      CartridgeDetailStage(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title, language: language, number: row.printedCode ?? edition?.label(for: row.region)).id(row.id).frame(width: 304)
+      CartridgeDetailStage(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title, language: language, number: row.printedCode ?? edition?.label(for: row.region)).id(row.id).frame(width: (size.width * 0.425).rounded())
       Divider()
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 8) {
@@ -36,9 +37,7 @@ struct CopyDetail: View {
             .background(accent.opacity(0.13), in: Capsule())
           Text(language.text(row.region?.name ?? "地区未记录")).font(.callout).foregroundStyle(.secondary)
           Spacer()
-          Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 26) }
-            .buttonStyle(.plain).background(.primary.opacity(0.07), in: Circle())
-            .accessibilityLabel(language.text("关闭")).keyboardShortcut(.cancelAction)
+          DetailCloseButton(language: language, close: close)
         }.padding(.horizontal, 24).padding(.top, 19).padding(.bottom, 12)
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
@@ -70,9 +69,13 @@ struct CopyDetail: View {
             }.padding(.top, 2).padding(.bottom, 14)
             metadata("目标价", row.targetPrice.map { $0.currency.price($0.cents, in: language) } ?? "", icon: "scope")
             Divider().padding(.vertical, 9)
+            metadata("上架时间", row.addedAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: language.rawValue))) ?? "", icon: "clock")
+            Divider().padding(.vertical, 9)
             metadata("购买日期", date, icon: "calendar")
             Divider().padding(.vertical, 9)
+            Divider().padding(.vertical, 9)
             metadata("购买渠道", row.source, icon: "bag")
+            GameAlbum(game: row.game, language: language, previewSize: previewSize).padding(.vertical, 12)
             if !row.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
               Divider().padding(.vertical, 12)
               Label(language.text("备注"), systemImage: "note.text").font(.callout).foregroundStyle(.secondary)
@@ -82,7 +85,7 @@ struct CopyDetail: View {
             .padding(.horizontal, 24).padding(.bottom, 20)
         }
       }
-    }.frame(width: 716, height: 432)
+    }.frame(width: size.width, height: size.height)
       .onExitCommand(perform: close)
       .background(Color(nsColor: .windowBackgroundColor))
   }
@@ -93,6 +96,24 @@ struct CopyDetail: View {
       Spacer(minLength: 4)
       Text(value.isEmpty ? "—" : value).multilineTextAlignment(.trailing)
     }.font(.callout)
+  }
+}
+
+struct DetailCloseButton: View {
+  let language: GameTitleLanguage
+  let close: () -> Void
+
+  var body: some View {
+    Button(action: close) {
+      Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+        .frame(width: 26, height: 26)
+        .background(.primary.opacity(0.07), in: Circle())
+        .frame(width: 36, height: 36)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(language.text("关闭"))
+    .keyboardShortcut(.cancelAction)
   }
 }
 

@@ -368,7 +368,7 @@ export function setupTimeline({detail, spec, onToggle}) {
     const saved = code => records.some(r => r.wish && r.release === event.release.id && r.region === code && !physicalEditionKey(r.physicalEdition));
     wish.disabled = eligible.every(saved);
     wish.textContent = t(wish.disabled ? '已在心愿单' : '加入心愿单');
-    const addWish = code => { addTimelineWish(event.release.id, code); selection(); };
+    const addWish = async code => { await addTimelineWish(event.release.id, code); selection(); };
     if (eligible.length === 1) wish.onclick = () => addWish(eligible[0]);
     else wish.onclick = () => showChoices(t('加入心愿单'), eligible.map(code => ({
       title:marketName(code), subtitle:saved(code) ? t('已在心愿单') : '', disabled:saved(code), select:() => addWish(code)
@@ -553,6 +553,15 @@ export function setupTimeline({detail, spec, onToggle}) {
     }
   });
   function toggle(open) {
+    const back = get('timelineBack');
+    back.hidden = !open;
+    get('timelineOpen').hidden = open;
+    document.querySelector('.toolbar .brand').hidden = open;
+    if (open) {
+      const destination = document.querySelector('#shelfTab[aria-current], #wishTab[aria-current]').textContent;
+      back.querySelector('span').textContent = destination;
+      back.setAttribute('aria-label', t('返回') + ' · ' + destination);
+    }
     page.hidden = !open; onToggle(open);
     if (open) {
       if (!data || today !== localToday()) { updateDay(); filter(); }

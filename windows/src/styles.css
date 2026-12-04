@@ -43,6 +43,8 @@ a {color:var(--blue)}
 .toolbar,.tools,.toggle,.actions,.shelf-actions,.caption,.metadata {display:flex;align-items:center}
 .toolbar {height:56px;padding:0 18px 0 22px;justify-content:space-between;border-bottom:1px solid var(--line)}
 .brand {font-size:17px;font-weight:650}
+#timelineBack {display:inline-flex;align-items:center;gap:8px;min-height:36px;margin-inline-start:-8px;padding:6px 8px;background:transparent;font-weight:600}
+#timelineBack:hover {background:var(--control)}
 .tools {gap:10px}
 .tools > button,.toggle {border:1px solid var(--line);border-radius:20px;background:var(--paper);min-height:33px;padding:6px 13px}
 .toggle {gap:7px;cursor:pointer;position:relative}
@@ -100,18 +102,18 @@ vault-face > canvas {display:block;width:100%;height:100%;object-fit:contain}
 .shelf-actions #prev,.shelf-actions #next {font-size:23px;line-height:22px;min-width:36px}
 dialog {padding:0;color:var(--text);background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 80px #0004;max-height:90dvh}
 dialog::backdrop {background:rgb(18 19 23 / 48%)}
-#cartridge {width:min(750px,92vw)}
-#close {position:absolute;z-index:2;right:13px;top:13px;width:30px;height:30px;border-radius:50%;font-size:20px;line-height:1;padding:0}
-.detail {display:grid;grid-template-columns:43% minmax(0,1fr)}
-.model-pane {position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:14px;background:var(--model)}
+#cartridge {width:min(750px,92vw);overflow:hidden}
+.detail {display:grid;grid-template-columns:43% minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);max-height:72dvh}
+.model-pane {grid-column:1;grid-row:1 / 3;position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:14px;background:var(--model)}
 .model-pane strong,.model-pane > span {font-size:12px;opacity:.85}
 .model-pane > span,#serial {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #viewer {height:clamp(230px,46vh,398px);display:grid;place-items:center}
 #viewer > canvas {width:100%;height:100%;display:block}
 #status {position:absolute;bottom:5px;font-size:12px;pointer-events:none}
 .flat-preview {width:64%;max-height:90%}
-.info {padding:26px 22px;min-width:0}
-.metadata {gap:8px;padding-right:28px}
+.detail-heading {grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 4px 22px}
+.info {grid-column:2;grid-row:2;min-width:0;padding:0 22px 22px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.metadata {gap:8px;flex-wrap:wrap}
 .metadata small {padding:2px 8px;border-radius:14px;background:var(--control);font-weight:650}
 .info h2 {margin:9px 20px 5px 0;font-size:clamp(22px,2.1vw,31px);line-height:1.25}
 dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line)}
@@ -123,9 +125,11 @@ dd {margin:0;text-align:right}
 .sheet-header,.setting-row,.project-link,.form-row,.money-entry,.chosen-game,.game-list button {
   display:flex;align-items:center;justify-content:space-between;gap:12px;
 }
-.sheet-header {margin-bottom:20px}
+.sheet-header {padding:10px 12px 10px 22px;border-bottom:1px solid var(--line)}
 .sheet-header h2 {font-size:20px;line-height:1.3}
-.dismiss {width:28px;height:28px;padding:0;border-radius:50%;font-size:19px;line-height:1;color:var(--muted)}
+.dismiss {display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border-radius:8px;background:transparent;color:var(--muted)}
+.dismiss:hover {background:var(--hover);color:var(--text)}
+.dismiss .media-icon,.dismiss svg {width:16px;height:16px;pointer-events:none}
 .sheet h3,.field-label {font-weight:600;font-size:13px}
 .sheet h3 {margin:16px 0 6px}
 .settings-group {background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -188,6 +192,12 @@ dd {margin:0;text-align:right}
 #sortMenu div {display:grid;grid-template-columns:1fr auto auto;gap:3px}
 #sortMenu button {text-align:left;background:transparent}
 .sheet {max-height:90dvh;overflow:auto}
+:is(#editor,#dateGroup,#artPreview) {padding:0;overflow:hidden}
+#editor form,:is(#dateGroup,#artPreview)[open] {display:flex;flex-direction:column;max-height:calc(90dvh - 2px)}
+.sheet-header {flex:none}
+.editor-body,#artPreview #previewFace {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 22px 22px}
+#dateGroup #groupItems {margin:12px 22px 20px}
+#artPreview #previewFace {box-sizing:content-box}
 #editor textarea {font:inherit;background:var(--paper);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px}
 .edition-entry {max-width:75%}.edition-entry input {min-width:0;width:100%}
 #previewFace {max-width:200px;margin:0 auto}
@@ -196,7 +206,7 @@ dd {margin:0;text-align:right}
 #targetAmount {width:104px}
 #soundChoices,.actions {flex-wrap:wrap}
 #confirmation .actions {justify-content:end;margin-top:18px}
-.info {max-height:72vh;overflow-y:auto}.info dd {overflow-wrap:anywhere;white-space:pre-line}
+.info dd {overflow-wrap:anywhere;white-space:pre-line}
 #detailFields h3 {margin-bottom:5px}#detailFields section dl {margin-top:0;border:0}
 #wishPage {min-width:0;overflow:auto;padding:18px clamp(16px,2vw,32px)}
 #wishContent {max-width:980px;margin:14px auto}
@@ -206,3 +216,7 @@ dd {margin:0;text-align:right}
 .wish-preview {border-radius:0;background:var(--model);padding:18px;width:100%;position:relative}
 .wish-preview:hover {background:var(--model)}.wish-preview vault-face {width:100%;max-width:230px;filter:drop-shadow(0 5px 6px #0003)}
 #wishContent>section dl {margin:0;padding:10px 0;border:0;max-width:480px}#catalogSearch {color:var(--blue)}
+
+.wish-title {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.wish-title h2 {min-width:0;overflow-wrap:anywhere}
+.wish-title button {flex:none;background:var(--accent,#096ad6);color:white}

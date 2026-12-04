@@ -56,7 +56,7 @@ enum ShelfImages {
 
   static func loadFace(_ art: CardArtwork, completion: @escaping (CGImage, CGImage?) -> Void) -> Operation? {
     let key = art.cacheKey
-    if let image = art.cachedImage(thumbnail: false, shelf: true),
+    if let image = art.cachedImage(thumbnail: false),
        let mirror = reflections.object(forKey: key),
        let face = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
       completion(face, mirror)
@@ -66,7 +66,7 @@ enum ShelfImages {
     job.addExecutionBlock { [weak job] in
       guard let job, !job.isCancelled else { return }
       autoreleasepool {
-        let image = art.render(thumbnail: false, shelf: true)
+        let image = art.render(thumbnail: false)
         guard !job.isCancelled, let face = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         let mirror = reflections.object(forKey: key) ?? reflection(of: face)
         if let mirror { reflections.setObject(mirror, forKey: key, cost: mirror.bytesPerRow * mirror.height) }

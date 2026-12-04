@@ -1,12 +1,17 @@
+import {compareCopies} from './collection-sort.js';
+import {generationFilter} from './generation-filter.js';
+import {enterCustomCard,savedCustomReleases} from './custom-card.js';
+import {showAlbum, closeAlbum, dismissAlbumLayer} from './album.js';
 import {ranked,searchEntry,searchRecordEntry} from './catalog-search.js';
 import {styleSelect,choose as showChoices,dismissChoices} from './choices.js';
 import {cardLabel,faceArt,paintFace,faceElement} from './card-face.js';
 import {bindCardGloss} from './card-gloss.js';
-import { currencies, money, exportBackup, importBackup, mergeBackup, physicalEditionKey } from './library.js';
+import { editAddedTime, displayAddedTime, currencies, money, exportBackup, importBackup, mergeBackup, physicalEditionKey } from './library.js';
 import {language, defaultCurrency, t, gameTitle, localize} from './locale.js';
 localize();
 const el = id => document.getElementById(id);
 const glyphs = {
+  more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
   globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   sound:'<path d="M4 9h4l5-4v14l-5-4H4zM17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
   export:'<path d="M12 15V3m-4 4 4-4 4 4M4 14v6h16v-6"/>',
@@ -31,7 +36,7 @@ const storageKey='vault-library-v1';
 const saved=VaultLibrary.read() || localStorage.getItem(storageKey);
 function persist(next){
  if(!VaultLibrary.write(JSON.stringify(next))){notice(t('保存失败，请检查设备剩余空间后重试。'));return false}
- records.splice(0,records.length,...next);syncLibrary();return true
+ records.splice(0,records.length,...next);syncLibrary();document.dispatchEvent(new Event('vault-sync-dirty'));return true
 }
 const records=saved?JSON.parse(saved):[];
 if(!Array.isArray(records))throw new Error('Invalid library');
@@ -49,16 +54,6 @@ function makeCard(release,region=''){
 const sortKeys={added:'添加时间',price:'价格（按币种）',purchased:'购买时间',name:'名称'};
 let sort=localStorage.getItem('sort-key')||'added',dir=Number(localStorage.getItem('sort-dir'))||1;
 const collator=new Intl.Collator(language,{numeric:true,sensitivity:'base'});
-function compare(a,b){
- if(sort==='price'){
-  if(!a.paid||!b.paid)return Number(!a.paid)-Number(!b.paid);
-  const [ac,av]=a.paid.split(' '),[bc,bv]=b.paid.split(' ');
-  return collator.compare(ac,bc)||dir*(Number(av)-Number(bv));
- }
- if(sort==='name')return dir*collator.compare(a.title,b.title);
- if(sort==='purchased')return !a.acquired||!b.acquired?Number(!a.acquired)-Number(!b.acquired):dir*a.acquired.localeCompare(b.acquired);
- return dir*((a.addedAt||0)-(b.addedAt||0));
-}
 const games=new Map();
 for(const release of releases){
  if(!games.has(release.game))games.set(release.game,{editions:[],terms:[]});
@@ -68,12 +63,19 @@ for(const game of games.values()){
  game.lookup=searchEntry(game.editions[0],gameTitle(game.editions[0]),game.terms);
  game.byGeneration=new Map(game.editions.map(r=>[r.gen,game.editions.length===1?game.lookup:searchEntry(r,gameTitle(r))]));
 }
-const directory=[...games.values()].sort((a,b)=>collator.compare(gameTitle(a.editions[0]),gameTitle(b.editions[0])));
+let directory=[...games.values()].sort((a,b)=>collator.compare(gameTitle(a.editions[0]),gameTitle(b.editions[0])));
 const personalDirectory=new Map();
 const cards=[],owned=[],wishes=[];
 function syncLibrary(){
  cards.length=owned.length=wishes.length=0;
  personalDirectory.clear();
+ for(const [id,game] of games)if(game.editions[0].custom){games.delete(id);catalog.delete(game.editions[0].id)}
+ directory=directory.filter(g=>!g.editions[0].custom);
+ for(const release of savedCustomReleases(records)){
+  catalog.set(release.id,release);
+  const lookup=searchEntry(release,release.name),game={editions:[release],terms:[release.name],lookup,byGeneration:new Map([[release.gen,lookup]])};
+  games.set(release.game,game);directory.push(game);
+ }
  const physicalNames=new Map();
  for(const record of records){
   if(!catalog.has(record.release))continue;
@@ -100,7 +102,7 @@ function syncLibrary(){
   byGen.set(0,searchEntry(first,gameTitle(first),[...game.terms,...all]));
   personalDirectory.set(game,byGen);
  }
- owned.sort(compare);
+ owned.sort((a,b)=>compareCopies(a,b,sort,dir,collator));
 }
 syncLibrary();
 const names={shelf:'陈列架',wish:'心愿单',timeline:'发售时间线'};
@@ -115,18 +117,25 @@ const market=c=>t(regions[c.region]||'地区未记录');
 const pool=()=>state.tab==='shelf'?owned:state.tab==='wish'?wishes:cards;
 const filtered=()=>pool().filter(c=>!state.gen||state.gen===c.generation);
 function btn(cls,html,fn){const b=document.createElement('button');b.className=cls;b.innerHTML=html;b.onclick=fn;return b}
-function row(c,grid,action){
+function row(c,grid,action,detailArrow=false){
  const selected=c.id===state.selected;
- const b=btn(grid?'gridcard':'row','',()=>action(c));
- b.classList.toggle('on',selected);b.setAttribute('aria-current',String(selected));b.dataset.card=c.id;
+ const b=btn(detailArrow?'row-select':grid?'gridcard':'row','',()=>action(c));
+ const entry=detailArrow?document.createElement('div'):b;
+ if(detailArrow){entry.className='row shelf-row';entry.append(b)}
+ entry.classList.toggle('on',selected);entry.setAttribute('aria-current',String(selected));entry.dataset.card=c.id;
  const img=faceElement(faceSpec(c),!grid);
  if(grid){const art=document.createElement('span');art.className='well';art.style.setProperty('--well',c.color);art.append(img);b.append(art)}else b.append(img);
  const copy=document.createElement('span');copy.className='copy';
  const title=document.createElement('b');title.textContent=c.title;
  const line=document.createElement('small');line.textContent=['NS'+c.generation,market(c),c.physicalEdition].filter(Boolean).join(' · ');
  copy.append(title,line);b.append(copy);
- if(!grid){const end=document.createElement('span');end.className='end';end.innerHTML=icon('arrow');b.append(end)}
- return b
+ if(detailArrow){
+  const detail=btn('end row-detail',icon('arrow'),()=>openDetail(c));
+  detail.type='button';detail.setAttribute('aria-label',t('查看卡带详情')+' · '+c.title);entry.append(detail);
+ }else if(!grid){
+  const end=document.createElement('span');end.className='end';end.innerHTML=icon('arrow');b.append(end);
+ }
+ return entry
 }
 const rail = el('rail');
 let indexCards,indexFan;
@@ -134,6 +143,7 @@ let shelfCards = [], step = 0, shown = -1, shelfFan;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function scrollToCard(index, animate) {
  if(index<0 || !step)return;
+ if(!animate && Math.abs(rail.scrollLeft-index*step)<0.5)return;
  rail.scrollTo({left:index*step, behavior:animate&&!reducedMotion.matches?'smooth':'instant'});
 }
 function choose(c){
@@ -197,7 +207,12 @@ function measureRail(){
  stack.style.setProperty('--face',faceWidth+'px');rail.style.setProperty('--step',step+'px');
  scrollToCard(shown,false);paintStack(Math.max(0,shown));
 }
-new ResizeObserver(measureRail).observe(rail);
+let railWidth=0,railHeight=0;
+new ResizeObserver(()=>{
+ const w=rail.clientWidth,h=rail.clientHeight;
+ if(w===railWidth && h===railHeight)return;
+ railWidth=w;railHeight=h;measureRail();
+}).observe(rail);
 function hitShelfCard(x,y){
  const position=rail.scrollLeft/step;
  const frontFirst=[...faces.keys()].sort((a,b)=>Math.abs(a-position)-Math.abs(b-position));
@@ -283,19 +298,19 @@ function render(){
  }));
  if(c&&(indexCards!==shelfCards||indexFan!==state.fan)){
   indexCards=shelfCards;indexFan=state.fan;
-  el('items').className='rows';pageRows(el('items'),items,c=>row(c,false,choose));
+  el('items').className='rows';pageRows(el('items'),items,c=>row(c,false,choose,true));
  }
 
 }
 async function openDetail(c,push=true){
  const v=++version;if(push){returnFocus=document.activeElement;play('open-card')}state.detail=c.id;
  if(push)history.pushState({screen:'detail'},'','#card-'+c.id);
- el('app').inert=true;el('detail').hidden=false;el('detail').scrollTop=0;el('close').focus();
- el('detailTitle').textContent=c.title;el('english').textContent=c.english;
+ el('app').inert=true;el('detail').hidden=false;el('detail').scrollTop=0;el('fields').parentElement.scrollTop=0;el('close').focus();
+ el('detailTitle').textContent=c.title;el('english').textContent=c.english===c.title?'':c.english;
  el('detailGen').textContent='Nintendo Switch'+(c.generation===2?' 2':'')+' · '+market(c);
  const variants=catalog.get(c.release).variants,marketVariants=variants[dataMarket(c.region)]||[];
  const possibilities=new Set((marketVariants.length?marketVariants:Object.values(variants).flat()).map(item=>item.format));
- const format=marketVariants.find(v=>v.code===c.code)?.format||(possibilities.size===1?[...possibilities][0]:'varies');
+ const format=catalog.get(c.release).custom?'original':marketVariants.find(v=>v.code===c.code)?.format||(possibilities.size===1?[...possibilities][0]:'varies');
  const kind={original:'实体游戏卡',switch2:'实体游戏卡',enhanced:'实体游戏卡（含二代升级内容）',gameKey:'游戏钥匙卡',varies:'卡带类型因发行版而异'};
  const rows=[['卡面编号',c.code],['卡带类型',t(kind[format])],['发售日期',c.date]];
  const currentRelease=catalog.get(c.release),packaging=currentRelease.regional[dataMarket(c.region)]?.package;
@@ -303,7 +318,7 @@ async function openDetail(c,push=true){
  const record=cardBy(c.id);
  if(record){
   if(c.physicalEdition)rows.push(['实体版本',c.physicalEdition]);
-  if(!c.wish)rows.push(['入手价',c.paid],['购买日期',c.acquired],['购买渠道',c.source],['备注',c.note]);
+  if(!c.wish)rows.push(['入手价',c.paid],['上架时间',displayAddedTime(c.addedAt,language)],['购买日期',c.acquired],['购买渠道',c.source],['备注',c.note]);
   rows.push(['目标价',c.target]);
  }
  if(!record || c.wish) for(const [region,date] of Object.entries(catalog.get(c.release).dates))rows.push([regions[region]||region,date]);
@@ -311,11 +326,13 @@ async function openDetail(c,push=true){
   const pair=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
   dt.textContent=t(key);dd.textContent=value||'—';pair.append(dt,dd);return pair;
  }));
- if(!record || c.wish){
+ if((!record || c.wish)&&!currentRelease.custom){
   const sheets=['1FNyvbbU64Pb9lheg28gC_5fMalIYJ0aD763T7M1QqF0','1LEIJUOanvkKq9kv1fSOnD40GdE1Jt5LzSYsg8yAPmb8'];
   const source=catalog.get(c.release).sources?.[dataMarket(c.region)] || 'https://docs.google.com/spreadsheets/d/'+sheets[c.generation-1]+'/edit';
   el('fields').append(textButton(t('查看发售来源'),()=>VaultLibrary.openSource(source),'back'));
  }
+ el('gameAlbum').hidden=!!c.wish;
+ if(c.wish)closeAlbum(el('gameAlbum'));else showAlbum(el('gameAlbum'),currentRelease.game,t);
  detailActions(c);
  const stage=el('model'), poster=el('flat'), spec=faceSpec(c);
  viewer?.close();
@@ -355,7 +372,7 @@ async function openDetail(c,push=true){
  }
 }
 function closeDetail(){
- play('close-card');++version;viewer?.close();state.detail=null;el('app').inert=false;el('detail').hidden=true;
+ closeAlbum(el('gameAlbum'));play('close-card');++version;viewer?.close();state.detail=null;el('app').inert=false;el('detail').hidden=true;
  const scroll=el('pages').scrollTop;
  if(!state.search&&state.tab==='shelf')render();
  else if(state.search)showSearchResults();else if(state.tab==='wish')render();
@@ -364,7 +381,7 @@ function closeDetail(){
 }
 window.onpopstate=()=>{if(state.detail)closeDetail();else if(state.search){state.search=false;state.query='';render();el('pages').scrollTop=scrollBeforeSearch;el('searchOpen').focus()}};
 el('close').onclick=()=>history.back();
-document.onkeydown=e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&(state.search||state.detail)){e.preventDefault();history.back()}};
+document.onkeydown=e=>{if(e.key==='Escape'&&closeDetailMenu(true)){e.preventDefault();return}if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&(state.search||state.detail)){e.preventDefault();history.back()}};
 el('searchOpen').onclick=openSearch;
 el('fan').onclick=()=>{state.fan=!state.fan;localStorage.setItem('vault-fan',state.fan);render();el('calendar').contentWindow?.refreshCovers?.()};
 for(const [k,g] of Object.entries({shelf:'cards',wish:'heart',timeline:'date'})){
@@ -388,12 +405,12 @@ function textButton(label,action,cls=''){
  const button=btn(cls,'',action);button.textContent=label;return button;
 }
 let directoryResults=[],directoryCount=0;
-const syncDirectoryGen=styleSelect(el('directoryGen'),t('世代'));
+const directoryGen=generationFilter(el('directoryGen'),findGames);
 function moreGames(){
  const list=el('gameList'),page=directoryResults.slice(directoryCount,directoryCount+40);
  list.querySelector('.more')?.remove();
  for(const game of page){
-  const gen=Number(el('directoryGen').value),editions=game.editions.filter(r=>!gen||r.gen===gen),release=editions[0];
+  const gen=directoryGen.value,editions=game.editions.filter(r=>!gen||r.gen===gen),release=editions[0];
   list.append(textButton(gameTitle(release)+' · '+editions.map(r=>'NS'+r.gen).join(' / '),()=>{
    editRecord(makeCard(release.id),state.tab==='wish');
   }));
@@ -403,31 +420,57 @@ function moreGames(){
  if(!directoryResults.length)list.textContent=t('无匹配结果');
 }
 function findGames(){
- const term=norm(el('gameQuery').value),gen=Number(el('directoryGen').value);
+ const term=norm(el('gameQuery').value),gen=directoryGen.value;
  directoryResults=ranked(gen?directory.filter(game=>game.byGeneration.has(gen)):directory,term,
   game=>personalDirectory.get(game)?.get(gen) || (gen?game.byGeneration.get(gen):game.lookup));
  directoryCount=0;el('gameList').replaceChildren();el('gameList').scrollTop=0;moreGames();
 }
 function openDirectory(query=''){
- el('gameQuery').value=query;el('directoryGen').value='';syncDirectoryGen();findGames();el('directory').showModal();el('gameQuery').focus();
+ el('gameQuery').value=query;directoryGen.reset();findGames();el('directory').showModal();
 }
 el('add').onclick=()=>openDirectory(state.search?state.query:'');
-el('directoryGen').onchange=findGames;
+el('customAdd').onclick=()=>enterCustomCard(t,el('gameQuery').value,directoryGen.value,release=>{
+  catalog.set(release.id,release);editRecord(makeCard(release.id),state.tab==='wish');
+  el('saveForm').addEventListener('close',()=>{if(!games.has(release.game))catalog.delete(release.id)},{once:true});
+});
 el('gameQuery').oninput=findGames;
+function closeDetailMenu(restoreFocus=false){
+ if(el('detailMenu').hidden)return false;
+ el('detailMore').setAttribute('aria-expanded','false');
+ el('detailMenu').hidden=true;
+ if(restoreFocus)el('detailMore').focus();
+ return true;
+}
+el('detailMore').onclick=()=>{
+ if(closeDetailMenu())return;
+ el('detailMenu').hidden=false;
+ el('detailMore').setAttribute('aria-expanded','true');
+ el('detailMenu').firstElementChild?.focus({preventScroll:true});
+};
+document.addEventListener('pointerdown',e=>{
+ if(!el('detailTools').contains(e.target))closeDetailMenu();
+});
 function detailActions(c){
- const saved=cardBy(c.id),actions=el('actions');actions.replaceChildren();
- if(!saved||saved.wish)actions.append(textButton(t(saved?'转入收藏':'添加到收藏'),()=>editRecord(c,false)));
+ const saved=cardBy(c.id),actions=el('actions'),menu=el('detailMenu');
+ closeDetailMenu();menu.replaceChildren();actions.replaceChildren();
+ el('detailTools').hidden=!saved;
+ const acquire=el('acquireWish');acquire.hidden=!saved?.wish;acquire.textContent=t('转入收藏');
+ acquire.onclick=saved?.wish?()=>editRecord(c,false):null;
+ if(!saved)actions.append(textButton(t('添加到收藏'),()=>editRecord(c,false)));
  if(!saved)actions.append(textButton(t('加入心愿单'),()=>editRecord(c,true)));
- if(saved){
-  actions.append(textButton(t('编辑'),()=>editRecord(c,saved.wish)));
-  actions.append(textButton(t('移除'),()=>{
-   el('removeName').textContent=t('移除')+'「'+c.title+'」？';el('removeForm').showModal();
-   el('removeYes').onclick=()=>{
-    if(!persist(records.filter(r=>r.id!==c.id)))return;
-    el('removeForm').close();history.back();
-   };
-  }));
- }
+ if(!saved)return;
+ menu.append(textButton(t('编辑'),()=>{
+  closeDetailMenu(true);editRecord(c,saved.wish);
+ }),textButton(t('移除'),()=>{
+  closeDetailMenu(true);
+  el('removeTitle').textContent=t(saved.wish?'从心愿单移除？':'从收藏中移除？');
+  el('removeName').textContent=c.title;
+  el('removeForm').showModal();
+  el('removeYes').onclick=()=>{
+   if(!persist(records.filter(r=>r.id!==c.id)))return;
+   el('removeForm').close();history.back();
+  };
+ }));
 }
 el('currency').replaceChildren(...currencies.map(currency=>new Option(currency,currency)));
 const syncEdition=styleSelect(el('edition'),t('卡带世代'));
@@ -442,7 +485,9 @@ function updateCurrency(){
 el('currency').onchange=updateCurrency;
 function editRecord(c,wish){
  const existing=records.find(r=>r.id===c.id),converting=existing?.wish&&!wish;
- const editions=games.get(catalog.get(c.release).game).editions;
+ const readAddedAt=editAddedTime(el('addedAt'),!existing||converting?Date.now():existing.addedAt);
+ const selectedRelease=catalog.get(c.release);
+ const editions=selectedRelease.custom?[selectedRelease]:games.get(selectedRelease.game).editions;
  const dlg=el('saveForm'),field=wish?'target':'paid';
  const [currency,amount]=(existing?.[field]||((existing?.currency||defaultCurrency)+' ')).split(' ');
  el('saveTitle').textContent=t(existing?(converting?'转入收藏':'编辑'):(wish?'加入心愿单':'记录收藏'));
@@ -490,6 +535,7 @@ function editRecord(c,wish){
   }
   const entry={...existing,id:existing?.id||crypto.randomUUID().toUpperCase(),release,region,wish,
    currency:el('currency').value,printedCode:el('printed').value.trim().toUpperCase()};
+  if(selectedRelease.custom)entry.custom=selectedRelease.custom;
   if(physicalEdition)entry.physicalEdition=physicalEdition;else delete entry.physicalEdition;
   const pattern=catalog.get(release).gen===1?/^L[A-D]-[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{3,4}$/:/^L[BNP]-[A-Z0-9]{5}-[A-Z0-9]{3,4}-[A-Z0-9]$/;
   if(entry.printedCode&&!pattern.test(entry.printedCode)&&!Array.from(el('codes').options).some(o=>o.value===entry.printedCode)){
@@ -498,7 +544,7 @@ function editRecord(c,wish){
   try{entry[field]=money(el('amount').value,entry.currency)}catch(error){el('saveError').textContent=t(error.message);return}
   if(!wish){
    for(const key of ['acquired','source','note'])entry[key]=el(key).value.trim();
-   if(!existing||converting)entry.addedAt=Date.now();
+   entry.addedAt=readAddedAt();
   }
   if(!persist(existing?records.map(r=>r.id===existing.id?entry:r):[...records,entry]))return;
   dlg.close();el('directory').close();
@@ -516,7 +562,14 @@ el('removeNo').onclick=()=>el('removeForm').close();el('cancelSave').onclick=()=
 let pendingEntryLink=null,activeEntryLink=null;
 window.receiveEntryLink=raw=>{
  let url;try{url=new URL(raw)}catch{return}
- if(url.protocol!=='nsvault:'||url.host!=='collection'||url.pathname!=='/add')return;
+ if(url.protocol==='nsvault:' && url.host==='sync' && url.pathname==='/pair'){
+  const code=url.searchParams.get('code')||'',address=url.searchParams.get('address')||'';
+  if(!/^[A-Z2-7]{10}-[0-9]{6}$/.test(code) || address.length>64)return;
+  if(document.querySelector('dialog[open]:not(#options)')){notice(t('请先关闭当前窗口'));return}
+  if(!el('options').open)openPreferences();
+  el('deviceSync').dispatchEvent(new CustomEvent('vault-pair-invitation',{detail:{code,address}}));return;
+ }
+ if(url.protocol!=='nsvault:'||url.host!=='collection' ||url.pathname!=='/add')return;
  const fields=url.searchParams;
  if(['game','gen','region'].some(key=>fields.getAll(key).length!==1))return;
  const release=fields.get('game')+'.'+fields.get('gen'),region=fields.get('region');
@@ -637,6 +690,9 @@ window.receiveBackup=text=>{
  }catch{backupNotice('文件中有无法识别的收藏记录，请检查备份文件。')}
 };
 window.vaultBack=()=>{
+ if(dismissAlbumLayer())return true;
+ const customForm=document.querySelector('.custom-card-form[open]');if(customForm){customForm.close();return true}
+ if(closeDetailMenu(true))return true;
  if(dismissChoices())return true;
  if(el('notice').open){el('notice').close();return true}
  if(el('options').open&&!el('languagePage').hidden){backToPreferences();return true}
@@ -647,9 +703,21 @@ window.vaultBack=()=>{
 };
 
 function layout(){
- const next=innerWidth>=480&&innerWidth>innerHeight;
+ const next=innerWidth>=720 || (innerWidth>=480 && innerWidth>innerHeight);
  wide=next;
 }
 window.addEventListener('resize',layout);render();layout();
-VaultLibrary.entryReady?.();
+
 import('./update.js');
+
+import {deviceSync} from './device-sync.js';
+deviceSync({host:el('deviceSync'),t,read:()=>exportBackup(records),titleFor:id=>{const r=catalog.get(id+'.1')||catalog.get(id+'.2');return r?gameTitle(r):id},
+ blocked:()=>el('saveForm').open || el('removeForm').open || !!document.querySelector('.album-preview[open]'),
+ apply:doc=>{
+  const next=importBackup(doc,catalog);
+  if(!persist(next))throw Error('storage');
+  render();
+  if(state.detail){const card=cardBy(state.detail);if(card)openDetail(card,false);else history.back()}
+ }});
+
+VaultLibrary.entryReady?.();

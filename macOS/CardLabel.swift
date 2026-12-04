@@ -1,6 +1,23 @@
 import AppKit
 import CoreText
 import ImageIO
+import CoreImage
+
+private enum CatalogArtwork {
+  private static let aliases: [String:String] = {
+    guard let url = Bundle.main.url(forResource: "aliases", withExtension: "json", subdirectory: "Catalog"),
+          let data = try? Data(contentsOf: url),
+          let map = try? JSONDecoder().decode([String:String].self, from: data) else { return [:] }
+    return map
+  }()
+
+  static func url(for cover: String, fan: Bool) -> URL? {
+    let folder = fan ? "fan-art" : "art"
+    let path = folder + "/" + cover + ".webp"
+    let canonical = aliases[path] ?? path
+    return Bundle.main.url(forResource: canonical, withExtension: nil, subdirectory: "Catalog")
+  }
+}
 
 enum CardRegion: String, Codable, CaseIterable {
   case japan = "JPN", america = "USA", europe = "EUR"
@@ -75,7 +92,7 @@ struct CardEdition {
   func hasFanCover(for region: CardRegion?) -> Bool {
     let cover = cover(for: region)
     if cover.hasPrefix("c1-") || cover.hasPrefix("c2-") {
-      return Bundle.main.url(forResource: cover, withExtension: "webp", subdirectory: "Catalog/fan-art") != nil
+      return CatalogArtwork.url(for: cover, fan: true) != nil
     }
     return Bundle.main.url(forResource: "parody-" + cover, withExtension: "webp") != nil
   }
@@ -119,6 +136,7 @@ struct CardArtwork: Hashable {
 
   var caption: FanCaption?
   var fallbackTitle = ""
+  var custom: CustomCard?
 
   // Coordinates in the 672 × 992 cartridge artwork, measured from the lower left.
   private static let stickerFrame = CGRect(x: 48, y: 203, width: 576, height: 718)
@@ -172,12 +190,8 @@ struct CardArtwork: Hashable {
     return parts.joined(separator: "\u{1F}") as NSString
   }
 
-  private func renderKey(shelf: Bool) -> NSString {
-    shelf ? cacheKey.appending("/shelf") as NSString : cacheKey
-  }
-
-  func cachedImage(thumbnail: Bool, shelf: Bool = false) -> NSImage? {
-    (thumbnail ? Self.thumbnails : Self.cache).object(forKey: renderKey(shelf: shelf))
+  func cachedImage(thumbnail: Bool) -> NSImage? {
+    (thumbnail ? Self.thumbnails : Self.cache).object(forKey: cacheKey)
   }
 
   var image: NSImage { render(thumbnail: false) }
@@ -187,8 +201,12 @@ struct CardArtwork: Hashable {
     let width, height: Int
 
     init?(url: URL, maxPixels: Int?) {
-      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+      self.init(source: source, maxPixels: maxPixels)
+    }
+
+    init?(source: CGImageSource, maxPixels: Int?) {
+      guard let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
             let width = metadata[kCGImagePropertyPixelWidth] as? Int,
             let height = metadata[kCGImagePropertyPixelHeight] as? Int else { return nil }
       let image: CGImage?
@@ -216,9 +234,21 @@ struct CardArtwork: Hashable {
   private static let largeShells = ["catalog-shell1": shell("catalog-shell1", thumbnail: false),
                                     "catalog-shell2": shell("catalog-shell2", thumbnail: false)]
 
-  func render(thumbnail: Bool, shelf: Bool = false) -> NSImage {
+  private static let printContext = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
+
+  private func printImage(_ image: CGImage, thumbnail: Bool) -> CGImage {
+    guard !thumbnail, image.width <= 720 else { return image }
+    let input = CIImage(cgImage: image)
+    let weights: [CGFloat] = [0, -0.10, 0, -0.10, 1.40, -0.10, 0, -0.10, 0]
+    let filtered = input.clampedToExtent().applyingFilter("CIConvolutionRGB3X3", parameters: [
+      "inputWeights": CIVector(values: weights, count: weights.count)
+    ]).cropped(to: input.extent)
+    return Self.printContext.createCGImage(filtered, from: input.extent) ?? image
+  }
+
+  func render(thumbnail: Bool) -> NSImage {
     let cache = thumbnail ? Self.thumbnails : Self.cache
-    let keyForCache = renderKey(shelf: shelf)
+    let keyForCache = cacheKey
     if let image = cache.object(forKey: keyForCache) { return image }
     let parody = resource.hasPrefix("parody-")
     let key = parody ? String(resource.dropFirst(7)) : resource
@@ -238,9 +268,20 @@ struct CardArtwork: Hashable {
       cache.setObject(image, forKey: keyForCache, cost: 336 * 496 * 4)
       return image
     }
-    let w = base.width, h = base.height
-    // The tallest shelf card is 330 points. Keep two physical pixels per point plus a margin for tilt.
-    let outputScale = thumbnail ? 0.125 : (shelf ? min(1, 704 / CGFloat(h)) : 1)
+    // Sticker, caption and serial coordinates share the 672 × 992 cartridge template.
+    let w = 672, h = 992
+    let source: Bitmap?
+    if paired, let custom {
+      source = custom.cover.flatMap { Data(base64Encoded: $0) }
+          .flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+          .flatMap { Bitmap(source: $0, maxPixels: thumbnail ? 256 : 1792) }
+    } else if paired {
+      source = CatalogArtwork.url(for: key, fan: parody).flatMap { Bitmap(url: $0, maxPixels: thumbnail ? 256 : nil) }
+    } else {
+      source = nil
+    }
+    let stickerWidth = source.map { $0.width == 672 && $0.height == 419 ? 336 : $0.width } ?? 0
+    let outputScale: CGFloat = thumbnail ? 0.125 : min(2, max(CGFloat(base.width)/CGFloat(w), CGFloat(stickerWidth)/Self.stickerFrame.width))
     let outputWidth = max(1, Int((CGFloat(w) * outputScale).rounded()))
     let outputHeight = max(1, Int((CGFloat(h) * outputScale).rounded()))
     guard let ctx = CGContext(data: nil, width: outputWidth, height: outputHeight, bitsPerComponent: 8,
@@ -248,12 +289,20 @@ struct CardArtwork: Hashable {
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { return NSImage(cgImage: base.pixels, size: .zero) }
     ctx.scaleBy(x: CGFloat(outputWidth) / CGFloat(w), y: CGFloat(outputHeight) / CGFloat(h))
-    ctx.draw(base.pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
+    ctx.interpolationQuality = .high
+    ctx.draw(paired ? base.pixels : printImage(base.pixels, thumbnail: thumbnail), in: CGRect(x: 0, y: 0, width: w, height: h))
     if paired {
-      let directory = parody ? "Catalog/fan-art" : "Catalog/art"
-      if let url = Bundle.main.url(forResource: key, withExtension: "webp", subdirectory: directory),
-         let source = Bitmap(url: url, maxPixels: thumbnail ? 256 : nil) {
-        let image = source.pixels
+      if let custom {
+        if source == nil {
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+          (custom.name as NSString).draw(in: Self.stickerFrame.insetBy(dx: 28, dy: 90),
+            withAttributes: [.font: NSFont.systemFont(ofSize: 48, weight: .semibold), .foregroundColor: NSColor.white])
+          NSGraphicsContext.restoreGraphicsState()
+        }
+      }
+      if let source {
+        let image = printImage(source.pixels, thumbnail: thumbnail)
         // Earlier catalog files hold two 336 × 419 stickers side by side.
         let sticker = source.width == 672 && source.height == 419
           ? image.cropping(to: CGRect(x: 0, y: 0, width: image.width / 2, height: image.height)) : image

@@ -1,3 +1,5 @@
+SetCompressorDictSize 32
+
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr HKCU "Software\Classes\nsvault" "" "URL:NS Vault"
   WriteRegStr HKCU "Software\Classes\nsvault" "URL Protocol" ""

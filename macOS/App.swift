@@ -15,11 +15,12 @@ extension FocusedValues {
 @main
 struct NSVaultApp: App {
   @StateObject private var library = Library()
+  private let deviceSync = DeviceSync()
   @FocusedValue(\.showVaultSettings) private var showSettings
   @AppStorage("gameTitleLanguage") private var language: GameTitleLanguage = .simplified
   var body: some Scene {
     Window(Text(verbatim: language.text("卡带收藏室")), id: "library") {
-      LibraryWindow(library: library)
+      LibraryWindow(library: library, deviceSync: deviceSync)
         .environment(\.locale, Locale(identifier: language.rawValue))
         .frame(minWidth: 800, minHeight: 540)
     }
@@ -45,7 +46,7 @@ private enum EntryAction {
     case .purchase: return "编辑卡带"
     case .wish(nil): return "添加心愿"
     case .wish: return "编辑心愿"
-    case .acquire: return "已入手，转入收藏"
+    case .acquire: return "转入收藏"
     }
   }
   var existingID: UUID? {
@@ -80,6 +81,7 @@ private struct SelectedCopyView<Content: View>: View {
 
 private struct LibraryWindow: View {
   @ObservedObject var library: Library
+  let deviceSync: DeviceSync
   @AppStorage("collectionSort") private var sort: CollectionSort = .added
   @AppStorage("collectionSortAscending") private var ascending = true
   @AppStorage("vaultAppearance") private var appearance: VaultAppearance = .dark
@@ -93,6 +95,15 @@ private struct LibraryWindow: View {
   @State private var editor: Editor?
   @State private var settingsShown = false
   @State private var timelineShown = false
+  @State private var windowSize = CGSize(width: 900, height: 620)
+  private var detailSize: CGSize {
+    CGSize(width: min(980, max(716, (windowSize.width * 0.73).rounded())),
+           height: min(690, max(432, (windowSize.height * 0.76).rounded())))
+  }
+  private var previewSize: CGSize {
+    CGSize(width: min(1440, (windowSize.width * 0.92).rounded()),
+           height: min(1100, (windowSize.height * 0.92).rounded()))
+  }
   @State private var detailPresented = false
   @State private var inWishlist = false
   @State private var wishQuery = ""
@@ -166,15 +177,14 @@ private struct LibraryWindow: View {
         }.opacity(settingsShown ? 0 : 1).disabled(settingsShown).accessibilityHidden(settingsShown)
       }
       if settingsShown {
-        ScrollView { PageSettings { settingsShown = false } }
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background(Color(nsColor: .windowBackgroundColor))
+        PageSettings(deviceSync: deviceSync)
       }
     }
-    .navigationTitle(Text(verbatim: titleLanguage.text("卡带收藏室")))
+    .navigationTitle(Text(verbatim: titleLanguage.text(settingsShown ? "设置" : "卡带收藏室")))
     .preferredColorScheme(appearance.scheme)
     .focusedSceneValue(\.showVaultSettings, editor == nil ? { settingsShown = true } : nil)
-    .onAppear { ShelfSounds.shared.prepare(); VaultUpdates.shared.start() }
+    .onAppear { ShelfSounds.shared.prepare(); VaultUpdates.shared.start(); deviceSync.start(library) }
+    .onChange(of: editor?.id) { deviceSync.editing = $0 != nil }
     .onOpenURL { url in
       guard let request = CollectionEntryLink(url: url),
             Game.byID[request.game]?.editions[request.generation] != nil,
@@ -189,6 +199,15 @@ private struct LibraryWindow: View {
       }
     }
     .toolbar {
+      if settingsShown {
+        ToolbarItem(placement: .navigation) {
+          Button { settingsShown = false } label: {
+            Label(titleLanguage.text("返回"), systemImage: "chevron.backward")
+          }
+          .help(titleLanguage.text("返回"))
+          .keyboardShortcut(.cancelAction)
+        }
+      }
       ToolbarItem(placement: .primaryAction) {
         Toggle(isOn: $parodyCovers) {
           HStack(spacing: 5) {
@@ -227,6 +246,7 @@ private struct LibraryWindow: View {
         .disabled(settingsShown || timelineShown).keyboardShortcut("n").help(titleLanguage.text(inWishlist ? "添加心愿" : "添加卡带"))
       }
     }
+    .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
     .sheet(item: $editor, onDismiss: {
       if let request = queuedEntry {
         queuedEntry = nil
@@ -255,9 +275,9 @@ private struct LibraryWindow: View {
           editor = nil
         }
       case .release(let release):
-        ReleaseDetail(release: release, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
+        ReleaseDetail(release: release, size: detailSize, previewSize: previewSize, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
       case .detail(let row):
-        CopyDetail(row: row, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
+        CopyDetail(row: row, size: detailSize, previewSize: previewSize, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
       }
     }
     .alert(titleLanguage.text("移除这项心愿？"),
@@ -460,6 +480,8 @@ private struct EntryForm: View {
   @State private var showingPicker = true
   private var isSearching: Bool { action.existingID == nil && showingPicker }
   @FocusState private var searchFocused: Bool
+  @State private var creatingCustom = false
+  @State private var custom: CustomCard?
   @State private var gameID: String?
   @State private var gen: Int?
   @State private var region: CardRegion?
@@ -468,6 +490,8 @@ private struct EntryForm: View {
   @State private var correcting = false
   @State private var chosenCurrency: PurchaseCurrency?
   @State private var amount = ""
+  @State private var addedAt = Date()
+  @State private var hasAddedAt = true
   @State private var hasDate = false
   @State private var date = Date()
   @State private var source = ""
@@ -490,6 +514,7 @@ private struct EntryForm: View {
       _region = State(initialValue: CardRegion(rawValue: entry.region))
       _showingPicker = State(initialValue: false)
     case .purchase(let r?):
+      _custom = State(initialValue: r.custom)
       _gameID = State(initialValue: r.game)
       _gen = State(initialValue: r.gen)
       _region = State(initialValue: r.region)
@@ -498,6 +523,8 @@ private struct EntryForm: View {
       _correcting = State(initialValue: r.printedCode != nil)
       _chosenCurrency = State(initialValue: r.currency)
       _amount = State(initialValue: r.paidUnrecorded == true ? "" : r.currency.inputText(r.cents))
+      _hasAddedAt = State(initialValue: r.addedAt != nil)
+      _addedAt = State(initialValue: r.addedAt ?? Date())
       _source = State(initialValue: r.source)
       _note = State(initialValue: r.note)
       if let d = Self.dateFormat.date(from: r.acquired) {
@@ -505,6 +532,7 @@ private struct EntryForm: View {
         _hasDate = State(initialValue: true)
       }
     case .wish(let w?), .acquire(let w):
+      _custom = State(initialValue: w.custom)
       _gameID = State(initialValue: w.game)
       _gen = State(initialValue: w.gen)
       _region = State(initialValue: w.region)
@@ -516,7 +544,11 @@ private struct EntryForm: View {
     default: break
     }
   }
-  var game: Game? { gameID.flatMap { Game.byID[$0] } }
+  var game: Game? {
+    guard let gameID else { return nil }
+    if let custom, let gen { return custom.game(id: gameID, generation: gen) }
+    return Game.byID[gameID]
+  }
   var actualCode: String? {
     let value = printedCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     return value.isEmpty ? nil : value
@@ -551,6 +583,7 @@ private struct EntryForm: View {
     }
     failure = ""
     searchFocused = false
+    custom = choice.custom
     gameID = choice.id
     showingPicker = false
   }
@@ -602,9 +635,15 @@ private struct EntryForm: View {
           let input = searchInput
           if !input.query.isEmpty { try? await Task.sleep(nanoseconds: 65_000_000) }
           guard !Task.isCancelled else { return }
+          var seenCustom = Set<String>()
+          let customGames = (library.rows.compactMap { $0.custom == nil ? nil : $0.title } +
+                             library.wishes.compactMap { $0.custom == nil ? nil : $0.title }).filter {
+            seenCustom.insert($0.id).inserted && (input.filters.isEmpty || !input.filters.isDisjoint(with: $0.editions.keys)) &&
+              (input.query.isEmpty || $0.name.localizedCaseInsensitiveContains(input.query))
+          }
           let recorded = library.recordedEditions
           let (matches, repeated) = await Task.detached(priority: .userInitiated) {
-            let matches = CatalogSearch.find(input.query, generations: input.filters, language: input.language, recordedEditions: recorded)
+            let matches = customGames + CatalogSearch.find(input.query, generations: input.filters, language: input.language, recordedEditions: recorded)
             var seen = Set<String>(), repeated = Set<String>()
             for game in matches {
               let title = game.displayTitle(in: input.language)
@@ -741,6 +780,18 @@ private struct EntryForm: View {
             .font(.caption).foregroundStyle(.red)
         }
         if !action.isWish {
+          HStack {
+            Text(titleLanguage.text("上架时间"))
+            if hasAddedAt {
+              DatePicker(titleLanguage.text("上架时间"), selection: $addedAt,
+                         displayedComponents: [.date, .hourAndMinute]).labelsHidden()
+                .environment(\.locale, Locale(identifier: titleLanguage.rawValue))
+              Button { hasAddedAt = false } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(titleLanguage.text("清除日期"))
+            } else {
+              Button(titleLanguage.text("选择日期")) { hasAddedAt = true }
+            }
+          }
           PurchaseDateField(hasDate: $hasDate, date: $date, language: titleLanguage)
           TextField(titleLanguage.text("购买渠道（选填）"), text: $source)
           TextField(titleLanguage.text("备注（选填）"), text: $note, axis: .vertical).lineLimit(1...3)
@@ -748,6 +799,7 @@ private struct EntryForm: View {
       }
       if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
       HStack {
+        if isSearching { Button { creatingCustom = true } label: { Label(titleLanguage.text("自定义卡带"), systemImage: "plus") } }
         Spacer()
         Button(titleLanguage.text("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
         if !isSearching {
@@ -758,6 +810,11 @@ private struct EntryForm: View {
         }
       }
     }.textFieldStyle(.roundedBorder).padding(24).frame(width: 560)
+    .sheet(isPresented: $creatingCustom) {
+      CustomCardEntry(language: titleLanguage, name: query, generation: filters.sorted().first ?? 1) { card in
+        filters = []; choose(card)
+      }
+    }
   }
   private func editionField(for edition: CardEdition, gameID: String, gen: Int) -> some View {
     let known = edition.physicalEditions.map(\.name)
@@ -781,7 +838,7 @@ private struct EntryForm: View {
     do {
       if case .wish(let original) = action {
         guard amountIsEmpty || cents != nil else { return }
-        let wish = WishRecord(id: original?.id ?? UUID(), game: gameID, gen: gen, region: region,
+        let wish = WishRecord(id: original?.id ?? UUID(), game: gameID, gen: gen, custom: custom, region: region,
                               physicalEdition: PhysicalEdition.trimmed(physicalEdition), printedCode: actualCode,
                               targetCents: cents, currency: currency)
         try library.saveWish(wish)
@@ -789,9 +846,10 @@ private struct EntryForm: View {
         return
       }
       guard cents != nil || amountIsEmpty else { return }
-      let row = CopyRecord(id: action.existingID ?? UUID(), game: gameID, gen: gen, cents: cents ?? 0, paidUnrecorded: amountIsEmpty ? true : nil,
+      let row = CopyRecord(id: action.existingID ?? UUID(), game: gameID, gen: gen, custom: custom, cents: cents ?? 0, paidUnrecorded: amountIsEmpty ? true : nil,
                            currency: currency, region: region, printedCode: actualCode,
                            physicalEdition: PhysicalEdition.trimmed(physicalEdition),
+                           addedAt: hasAddedAt ? addedAt : nil,
                            acquired: hasDate ? Self.dateFormat.string(from: date) : "", source: source, note: note)
       if case .acquire(let wish) = action {
         try library.acquire(wish, as: row)

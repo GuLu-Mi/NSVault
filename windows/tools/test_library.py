@@ -49,6 +49,7 @@ def check(browser, url):
     page.get_by_role('option',name='USD · ').click()
     page.locator('#amount').fill('12.5')
     page.locator('#acquired').fill('2026-12-01')
+    expect(page.locator('#storageLocation')).to_have_count(0)
     page.locator('#source').fill('Test shop')
     page.locator('#note').fill('sealed')
     page.locator('#saveCard').click()
@@ -87,8 +88,9 @@ def check(browser, url):
         assert doc['version']==5
         copy=next(row for row in doc['rows'] if row.get('physicalEdition')=='Store Exclusive')
         assert copy['targetPrice']=={'currency':'CNY','cents':19900} and copy['cents']==1250
+        assert 'storageLocation' not in copy
         assert doc['wishes'][0]['physicalEdition']==normal and doc['wishes'][0]['targetCents'] is None
-        doc['rows']=[dict(copy,id='12345678-1234-4321-8888-000000000045',physicalEdition='Imported edition')]
+        doc['rows']=[dict(copy,id='12345678-1234-4321-8888-000000000045',physicalEdition='Imported edition',storageLocation='旧预览数据')]
         doc['wishes']=[];path.write_text(json.dumps(doc))
         page.locator('#backupFile').set_input_files(path)
         page.locator('#confirmAction').click()

@@ -2,7 +2,7 @@
 
 手机竖屏以陈列架为主，展开折叠屏或在平板横屏时可以并排浏览索引和卡带。应用使用离线游戏目录，收藏保存在设备上。
 
-[下载 Android 0.3.0 APK](https://github.com/GuLu-Mi/NSVault/releases/download/v0.3.0/NSVault-Android-0.3.0.apk)。已装预览版时可以直接覆盖安装。
+[下载 Android 0.4.0 APK](https://github.com/GuLu-Mi/NSVault/releases/download/v0.4.0/NSVault-Android-0.4.0.apk)。已装预览版时可以直接覆盖安装。
 
 - 点首页右上角的 **＋**，按名称、别名或卡号搜索，再选择世代和地区。同款卡带可分别记录购买日期、币种、价格、渠道和备注。
 - 在 **心愿单** 加入想买的版本。入手后在详情页点 **转入收藏**，原目标价随记录保留。
@@ -15,7 +15,7 @@ Android 更新读取本项目 GitHub Releases 中名为 `NSVault-Android-X.Y.Z.a
 
 ## 本地构建
 
-需要 Android SDK 36、JDK 17 或 21、Gradle 8.13、Node.js，以及安装了 Pillow 的 Python 3。从项目根目录运行
+需要 Go 1.22+、Android NDK（25 或以上）、Android SDK 36、JDK 17 或 21、Gradle 8.13、Node.js，以及安装了 Pillow 的 Python 3。从项目根目录运行
 
 ```sh
 bash macOS/prepare-covers.sh

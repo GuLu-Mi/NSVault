@@ -160,23 +160,13 @@ struct WishPage: View {
           Text(language.text("未设置")).font(.headline).foregroundStyle(.secondary)
         }
       }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 8) { acquireButton(wish); otherActions(wish) }.fixedSize()
-        VStack(alignment: .leading, spacing: 8) { acquireButton(wish); otherActions(wish) }
+      HStack(spacing: 8) {
+        Button { acquire(wish) } label: { Label(language.text("转入收藏"), systemImage: "plus") }
+          .buttonStyle(.borderedProminent).tint(.red)
+        Button(language.text("编辑心愿")) { edit(wish) }
+        Button(role: .destructive) { remove(wish) } label: { Image(systemName: "trash") }
+          .help(language.text("移除心愿")).accessibilityLabel(language.text("移除心愿"))
       }
-    }
-  }
-
-  private func acquireButton(_ wish: WishRecord) -> some View {
-    Button { acquire(wish) } label: { Label(language.text("已入手，转入收藏"), systemImage: "plus") }
-      .buttonStyle(.borderedProminent).tint(.red)
-  }
-
-  private func otherActions(_ wish: WishRecord) -> some View {
-    HStack(spacing: 8) {
-      Button(language.text("编辑心愿")) { edit(wish) }
-      Button(role: .destructive) { remove(wish) } label: { Image(systemName: "trash") }
-        .help(language.text("移除心愿")).accessibilityLabel(language.text("移除心愿"))
     }
   }
 }

@@ -324,6 +324,7 @@ struct VaultReleasePage: View {
 
 struct ReleaseDetail: View {
     let release: Release
+    let size, previewSize: CGSize
     let language: GameTitleLanguage
     let parody: Bool
     let layout: CoverLayout
@@ -342,7 +343,7 @@ struct ReleaseDetail: View {
             HStack(spacing: 0) {
                 CartridgeDetailStage(generation: release.gen,
                     artwork: game.artwork(gen: release.gen, region: lookupRegion, parody: parody, layout: layout, language: language),
-                    title: title, language: language, number: codes.count == 1 ? codes.first : nil).frame(width: 304)
+                    title: title, language: language, number: codes.count == 1 ? codes.first : nil).frame(width: (size.width * 0.425).rounded())
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -350,8 +351,7 @@ struct ReleaseDetail: View {
                             .background(.tint.opacity(0.12), in: Capsule())
                         Text(marketName(release.market)).foregroundStyle(.secondary)
                         Spacer()
-                        Button(action: close) { Image(systemName:"xmark.circle.fill").font(.title3) }
-                            .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(language.text("关闭"))
+                        DetailCloseButton(language: language, close: close)
                     }
                     ScrollView {
                         VStack(alignment:.leading, spacing:9) {
@@ -379,13 +379,14 @@ struct ReleaseDetail: View {
                                     Text(verbatim:other.date).monospacedDigit()
                                 }.font(.callout)
                             }
+                            GameAlbum(game: game.id, language: language, previewSize: previewSize)
                             if let url = URL(string:release.source) {
                                 Link(destination:url) { Label(language.text("查看发售来源"),systemImage:"arrow.up.right.square") }.padding(.top,4)
                             }
                         }.textSelection(.enabled).padding(.trailing,5)
                     }
                 }.padding(20)
-            }.frame(width:716,height:432).onExitCommand(perform:close)
+            }.frame(width: size.width, height: size.height).onExitCommand(perform:close)
         }
     }
 }

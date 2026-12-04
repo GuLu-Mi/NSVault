@@ -1,6 +1,7 @@
 import {language,t as shared,localize as sharedLocalize} from '../../android/src/main/assets/locale.js';
 
 const phrases={
+ '内置音效':['內建音效','Built-in','標準の効果音','기본 효과음'],
  '入手价未记录':['入手價未記錄','No purchase price','購入価格未記録','구매가 미기록'],
  '目标价未记录':['目標價未記錄','No target price','目標価格未記録','목표가 미기록'],
  '尚未发布 Windows 正式安装包':['尚未發佈 Windows 正式安裝檔','No public Windows release yet','Windows 正式版はまだ公開されていません','공개된 Windows 정식 버전이 없습니다'],

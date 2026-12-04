@@ -126,7 +126,8 @@
 "选填" = "Optional";
 "未设置" = "Not set";
 "已收藏的版本" = "Editions you own";
-"已入手，转入收藏" = "Add to collection";
+"转入收藏" = "Move to Collection";
+"通用" = "General";
 "移除这项心愿？" = "Remove this wish?";
 "移除心愿" = "Remove wish";
 "心愿操作" = "Wishlist actions";
@@ -175,3 +176,58 @@
 "选择版本" = "Choose edition";
 "搜索游戏名、简称或实体版本" = "Search titles, aliases or physical editions";
 "价格未记录" = "Price not recorded";
+"游戏相册" = "Game album";
+"添加截图或视频" = "Add screenshots or videos";
+"相册读写失败" = "Couldn’t access the album";
+"部分素材无法导入，请检查格式或存储空间。" = "Some files could not be imported. Check the format and available space.";
+"从相册移除这项素材？" = "Remove this item from the album?";
+"移除" = "Remove";
+"设备同步" = "Device sync";
+"自动同步" = "Automatic sync";
+"立即同步" = "Sync now";
+"配对设备" = "Pair devices";
+"显示配对码" = "Show pairing code";
+"配对码" = "Pairing code";
+"局域网地址（选填）" = "Local address (optional)";
+"连接设备" = "Connect device";
+"取消配对" = "Unpair";
+"上次同步" = "Last synced";
+"正在同步…" = "Syncing…";
+"设备未连接，请确认两端已打开且在同一局域网。" = "Device unavailable. Open both apps on the same local network.";
+"请输入对方显示的局域网地址。" = "Enter the local address shown on the other device.";
+"请检查配对码。" = "Check the pairing code.";
+"配对码已过期或设备已取消配对。" = "Pairing code invalid or device unpaired.";
+"设备同步失败" = "Couldn’t sync devices";
+"选择要保留的更改" = "Choose which change to keep";
+"请先关闭当前窗口" = "Close the current dialog first";
+"输入配对码" = "Enter pairing code";
+"可多选" = "Select one or more files";
+"正在导入…" = "Importing…";
+"请打开对端应用，并确认两端都已更新。" = "Open the app on the paired device and make sure both apps are up to date.";
+"上一项" = "Previous item";
+"下一项" = "Next item";
+"播放视频" = "Play video";
+"暂停" = "Pause";
+"静音" = "Mute";
+"开启声音" = "Unmute";
+"播放进度" = "Playback position";
+"放大查看" = "Expand video";
+
+"播放速度" = "Playback speed";
+
+"音量" = "Volume";
+
+"更多操作" = "More actions";
+
+"从收藏中移除？" = "Remove from collection?";
+
+"从心愿单移除？" = "Remove from wishlist?";
+
+"上架时间" = "Date added";
+"自定义卡带" = "Custom cartridge";
+"游戏名称" = "Game title";
+"选择封面" = "Choose cover";
+"无法读取封面图片" = "Could not read the cover image";
+"下一步" = "Next";
+"全屏播放" = "Play full screen";
+"退出全屏" = "Exit full screen";

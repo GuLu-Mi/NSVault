@@ -12,12 +12,14 @@
 	<string>CartridgeShelf.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.nsvault.collection</string>
-	<key>CFBundleName</key>
+	<key>NSLocalNetworkUsageDescription</key>
+    <string>NS Vault connects to paired devices to sync your collection and wishlist.</string>
+    <key>CFBundleName</key>
 	<string>NS Vault</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.0</string>
+	<string>0.4.0</string>
     <key>CFBundleURLTypes</key>
     <array><dict>
         <key>CFBundleURLName</key><string>local.nsvault.collection.entry</string>
@@ -25,7 +27,7 @@
         <key>CFBundleTypeRole</key><string>Viewer</string>
     </dict></array>
 	<key>CFBundleVersion</key>
-	<string>61</string>
+	<string>62</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>

@@ -21,12 +21,14 @@ import android.widget.FrameLayout;
 public class VaultActivity extends Activity {
     static final int INSTALL_PERMISSION=3;
     private VaultUpdates updates;
+    private LocalSync localSync;
     private WebView web;
     private FrameLayout container;
     private static final String HOST = "vault.invalid";
     private String pendingEntryLink;
     private boolean entryFormReady;
 
+    private ValueCallback<Uri[]> albumPicker;
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         updates=new VaultUpdates(this);
@@ -49,7 +51,25 @@ public class VaultActivity extends Activity {
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient(){
+            // WebView otherwise stretches its system play icon across videos awaiting a frame.
+            @Override public android.graphics.Bitmap getDefaultVideoPoster() {
+                return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+            }
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> reply, FileChooserParams params){
+                if(albumPicker!=null)albumPicker.onReceiveValue(null);
+                albumPicker=reply;
+                String[] types=params.getAcceptTypes();
+                Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(types.length==1 && !types[0].isEmpty()?types[0]:"*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
+                if(types.length>1)pick.putExtra(Intent.EXTRA_MIME_TYPES,types);
+                try{startActivityForResult(pick,31);}catch(android.content.ActivityNotFoundException e){albumPicker=null;reply.onReceiveValue(null);}
+                return true;
+            }
+        });
+        localSync=new LocalSync(this);
+        web.addJavascriptInterface(localSync,"VaultSync");
         web.addJavascriptInterface(new LibraryStorage(), "VaultLibrary");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -101,8 +121,8 @@ public class VaultActivity extends Activity {
     private void receiveIntent(Intent intent) {
         Uri uri=intent.getData();
         if(!Intent.ACTION_VIEW.equals(intent.getAction()) || uri==null
-            || !"nsvault".equals(uri.getScheme()) || !"collection".equals(uri.getEncodedAuthority())
-            || !"/add".equals(uri.getPath()))return;
+            || !"nsvault".equals(uri.getScheme()) || !("collection".equals(uri.getEncodedAuthority()) && "/add".equals(uri.getPath())
+                 || "sync".equals(uri.getEncodedAuthority()) && "/pair".equals(uri.getPath())))return;
         pendingEntryLink=uri.toString();
         dispatchEntryLink();
     }
@@ -143,6 +163,18 @@ public class VaultActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if(request==31){
+            ValueCallback<Uri[]> reply=albumPicker;albumPicker=null;
+            if(reply!=null){
+                java.util.ArrayList<Uri> selected=new java.util.ArrayList<>();
+                if(result==RESULT_OK && data!=null){
+                    if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)selected.add(data.getClipData().getItemAt(i).getUri());}
+                    else if(data.getData()!=null)selected.add(data.getData());
+                }
+                reply.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));
+            }
+            return;
+        }
         if(request==INSTALL_PERMISSION){updates.permissionReturned();return;}
         if(request>=SOUND_BASE && request<SOUND_BASE+CUES.length){
             if(result!=RESULT_OK || data==null || data.getData()==null)return;
@@ -260,7 +292,7 @@ public class VaultActivity extends Activity {
 
     @Override protected void onResume(){super.onResume();updates.resume();}
     @Override protected void onPause(){updates.pause();super.onPause();}
-    @Override protected void onDestroy(){updates.destroy();soundIO.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){localSync.close();updates.destroy();soundIO.shutdown();super.onDestroy();}
     @Override public void onBackPressed() {
         web.evaluateJavascript("window.vaultBack ? vaultBack() : false", handled -> {
             if (!"true".equals(handled)) super.onBackPressed();

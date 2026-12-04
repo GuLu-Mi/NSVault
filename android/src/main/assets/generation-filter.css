@@ -1,0 +1,12 @@
+.generation-filter {display:flex;align-items:center;gap:8px;margin-block:8px}
+.generation-filter button {--gen:#08628b;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--gen) 35%,transparent);color:var(--gen);background:color-mix(in srgb,var(--gen) 4%,transparent);font-weight:600}
+.generation-filter button+button {--gen:#ae4014}
+.generation-filter button::before {content:"";width:.66em;height:.66em;box-sizing:border-box;border:1.5px solid currentColor;border-radius:50%}
+.generation-filter button[aria-pressed=true] {background:color-mix(in srgb,var(--gen) 16%,transparent);border-color:currentColor}
+.generation-filter button[aria-pressed=true]::before {background:currentColor}
+html:is(.dark,[data-theme=dark]) .generation-filter button {--gen:#79d2fa}
+html:is(.dark,[data-theme=dark]) .generation-filter button+button {--gen:#ffa582}
+@media (prefers-color-scheme:dark) {
+  html[data-theme=system] .generation-filter button {--gen:#79d2fa}
+  html[data-theme=system] .generation-filter button+button {--gen:#ffa582}
+}

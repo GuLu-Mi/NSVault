@@ -18,12 +18,18 @@ cp "$media"/assets/*.webp "$app/Resources/"
 cp macOS/NSVault.icns "$app/Resources/CartridgeShelf.icns"
 mkdir -p "$app/Resources/Catalog"
 cp catalog/featured-covers.json catalog/physical-editions.json catalog/release-dates.json catalog/games.json catalog/fan-titles.json catalog/content-bounds.json "$app/Resources/Catalog/"
-ditto "$media/catalog/fan-art" "$app/Resources/Catalog/fan-art"
-ditto "$media/catalog/art" "$app/Resources/Catalog/art"
-if [[ "$media" != . && -d catalog/art ]]; then
-  ditto catalog/art "$app/Resources/Catalog/art"
-fi
+python3 tools/package-covers.py
+cp .build/packaged-covers/aliases.json "$app/Resources/Catalog/"
+for folder in art fan-art; do
+  mkdir -p "$app/Resources/Catalog/$folder"
+  rsync -a --delete ".build/packaged-covers/$folder/" "$app/Resources/Catalog/$folder/"
+  chmod -R a+rX "$app/Resources/Catalog/$folder"
+done
 for locale in macOS/*.lproj; do ditto "$locale" "$app/Resources/${locale##*/}"; done
+cp sync/vendor/github.com/skip2/go-qrcode/LICENSE "$app/Resources/QR-LICENSE.txt"
+mkdir -p "$app/Helpers"
+python3 sync/build.py macos "$app/Helpers/vault-sync"
+codesign --force --sign - "$app/Helpers/vault-sync"
 cp macOS/Info.plist "$app/Info.plist"
 codesign --force --sign - "$bundle"
 touch "$bundle"

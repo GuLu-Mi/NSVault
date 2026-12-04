@@ -115,10 +115,10 @@ html:root dialog::backdrop{background:rgb(0 0 0 / .48)}
 .prefs-row small{font-size:13px;color:var(--muted)}
 .prefs-row i{display:flex;color:var(--active)}
 .prefs-row i:last-child svg{width:15px;color:var(--muted)}
-#sounds{appearance:none;position:relative;flex:none;width:40px;height:24px;border:1px solid var(--muted);background:var(--raised);border-radius:14px;margin:0}
-#sounds::before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--muted)}
-#sounds:checked{background:var(--active);border-color:var(--active)}
-#sounds:checked::before{transform:translateX(16px);background:var(--surface)}
+.prefs-switch{appearance:none;position:relative;flex:none;width:40px;height:24px;border:1px solid var(--muted);background:var(--raised);border-radius:14px;margin:0}
+.prefs-switch::before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--muted)}
+.prefs-switch:checked{background:var(--active);border-color:var(--active)}
+.prefs-switch:checked::before{transform:translateX(16px);background:var(--surface)}
 #options .language-choice{justify-content:space-between}
 #options .language-choice[aria-pressed=true]{background:var(--selected);color:var(--active);font-weight:650}
 #options .prefs-row:active{background:var(--raised)}
@@ -153,3 +153,42 @@ dialog.choice-sheet{width:min(440px,94vw);max-width:100%;max-height:85dvh;border
 .choice-option[aria-pressed=true]{background:var(--selected);color:var(--active);font-weight:650}
 .choice-option[aria-pressed=true]::after{content:"✓"}
 @media(orientation:portrait) and (max-width:600px){dialog.choice-sheet{width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
+#items .shelf-row {padding:0;gap:0}
+.shelf-row .row-select {display:flex;align-items:center;align-self:stretch;flex:1;min-width:0;gap:12px;padding:6px 0 6px 9px;text-align:start}
+.shelf-row .row-select vault-face {flex:none}
+.shelf-row .row-detail {display:grid;place-items:center;flex:0 0 48px;align-self:stretch;min-height:48px;margin:0;padding:0}
+
+.detailhead {position:sticky;top:0;z-index:2;background:var(--page)}
+#detailTools {position:relative}
+#detailMenu {position:absolute;inset-inline-end:0;top:100%;min-width:140px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px #0002}
+#detailMenu button {display:block;width:100%;min-height:44px;padding:0 14px;text-align:start;border-radius:8px}
+#detailMenu button:last-child {color:var(--error)}
+#detailMenu button:active {background:var(--raised)}
+#actions:empty {display:none}
+html:root #removeForm {width:min(340px,calc(100vw - 40px));padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+#removeForm h3 {margin:0;font-size:1.15rem}
+#removeForm p {margin:8px 0 22px;color:var(--muted);overflow-wrap:anywhere}
+#removeForm .actions {justify-content:flex-end;margin:0;gap:8px}
+html:root #removeForm button {min-height:44px;padding:0 18px;border-radius:10px;background:var(--raised);color:var(--text)}
+html:root #removeForm #removeYes {background:#a42939;color:white}
+#removeForm::backdrop {background:rgb(0 0 0 / 45%)}
+@container window ((min-width:480px) and (orientation:landscape)) or (min-width:720px) {
+ #detail {display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+ .detailbody {min-height:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;padding-bottom:0}
+ .detailbody .details {align-self:stretch;overflow:auto;min-height:0;overscroll-behavior:contain;padding-bottom:18px}
+ .detailbody .model {height:clamp(100px,65cqh,calc(100cqh - 106px))}
+}
+
+@container window ((min-width:480px) and (orientation:landscape)) or (min-width:720px) {
+ #pages:has(#columns:not([hidden])) {overflow:hidden}
+ #pages main:has(>#columns:not([hidden])) {box-sizing:border-box;width:100%;max-width:none;height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+ #columns {min-height:0;grid-template-columns:minmax(160px,30%) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:start}
+ #library {grid-area:1/1;align-self:stretch;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+ #items {display:block;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start}
+ #showcase {grid-area:1/2;position:static;max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+ #rail {overscroll-behavior-x:contain}
+}
+
+.detail-title-row {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.detail-title-row h1 {min-width:0;overflow-wrap:anywhere}
+#acquireWish {flex:none;min-height:40px;padding:6px 12px;border-radius:10px;color:var(--page);background:var(--active);font-weight:600}

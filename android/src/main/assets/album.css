@@ -1,0 +1,117 @@
+#gameAlbum, #deviceSync, .album-preview {
+  --action:var(--active,var(--blue));
+  --card:var(--surface,var(--paper));
+  --inset:var(--raised,var(--control));
+}
+.media-icon {display:inline-flex;align-items:center;justify-content:center;flex:none}
+.media-icon svg {width:20px;height:20px}
+#gameAlbum {margin-block:18px;min-width:0}
+.album-header {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#gameAlbum h3 {margin:0;font-size:1rem}
+#gameAlbum button,.album-preview button {font:inherit}
+#gameAlbum .album-empty {
+  width:100%;margin-top:10px;min-height:96px;padding:14px;display:flex;align-items:center;justify-content:center;gap:14px;
+  background:var(--inset);border:1px dashed color-mix(in srgb,var(--action) 45%,var(--line));border-radius:12px;
+  text-align:start;color:var(--action);font-weight:600;cursor:pointer;
+}
+.album-empty>.media-icon {width:44px;height:44px;border-radius:12px;background:var(--card)}
+.album-empty .media-icon svg {width:25px;height:25px}
+#gameAlbum .album-empty small {display:block;color:var(--muted);font-weight:400;font-size:.8rem;margin-top:3px}
+#gameAlbum .album-add {display:inline-flex;align-items:center;gap:5px;color:var(--action);background:var(--inset);padding:8px 10px;border-radius:8px;font-size:.88rem}
+.album-add svg {width:15px;height:15px}
+#gameAlbum .album-feed {display:flex;flex-direction:column;max-width:48rem}
+.album-post {padding:16px 0;margin:0;border-bottom:1px solid var(--line)}
+.album-post>time {display:block;font-weight:600;font-size:.92rem;margin-bottom:9px}
+.album-media-row+.album-media-row {margin-top:14px}
+.album-stage {aspect-ratio:16/9;width:100%;overflow:hidden;background:var(--inset);border-radius:9px}
+#gameAlbum .post-cover,.album-stage video {width:100%;height:100%;position:relative;display:block;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+.post-cover img {display:block;width:100%;height:100%;object-fit:contain}
+.post-cover img:not([src]) {visibility:hidden}
+.post-cover .media-icon {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:48px;height:48px;border-radius:50%;color:white;background:#202122bc}
+.album-stage video {object-fit:contain;background:#141414}
+#gameAlbum .album-filename {max-width:100%;padding:7px 0;border:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent;color:var(--muted);font-size:.82rem;text-align:start}
+#gameAlbum [role=status]:not(:empty) {display:block;margin-top:8px;color:var(--muted)}
+html:root dialog#albumViewer {
+  box-sizing:border-box;position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border:0;border-radius:0;overflow:hidden;background:#121413;color:#f5f6f5;overscroll-behavior:contain;
+}
+.album-preview[open] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.album-preview::backdrop {background:#121413}
+.album-viewer-bar {display:grid;grid-template-columns: minmax(64px,auto) minmax(0,1fr) minmax(64px,auto);align-items:center;min-width:0;gap:8px;padding:5px 12px;background:#1b1c1f;color:#fafafa;position:relative;z-index:1}
+.album-viewer-bar strong {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:.9rem;font-weight:550}
+.album-return,.album-more summary,.album-more button {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:0;border-radius:8px;cursor:pointer;font:inherit}
+.album-return {justify-self:start;gap:2px;padding:0 6px;background:transparent;color:inherit;font-size:.94rem}
+.album-more {position:relative;justify-self:end}
+.album-more summary {width:44px;list-style:none;background:transparent;color:inherit}
+.album-more summary::-webkit-details-marker {display:none}
+.album-more button {position:absolute;right:0;top:100%;padding:0 16px;min-width:112px;background:#313434;color:#ffb4af;box-shadow:0 4px 16px #0006;white-space:nowrap}
+.album-return:hover,.album-more summary:hover,.album-more[open] summary {background:#ffffff24}
+.album-viewer-stage {display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-width:0;min-height:0;overflow:hidden}
+.album-viewer-stage>img {display:block;width:100%;height:100%;min-height:0;object-fit:contain}
+html:root dialog#albumRemoveConfirm {box-sizing:border-box;inset:0;margin:auto;width:min(340px,calc(100vw - 36px));height:fit-content;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text)}
+.album-confirm::backdrop {background:#0008}
+.album-confirm h3 {margin:0;font-size:1.08rem}
+.album-confirm p {margin:8px 0 20px;overflow-wrap:anywhere;color:var(--muted)}
+.album-confirm-actions {display:flex;justify-content:flex-end;gap:8px}
+.album-confirm-actions button {min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--inset);color:var(--text)}
+.album-confirm-actions button:last-child {background:#a42939;color:white}
+.pair-choices button,.sync-peer button,.sync-conflicts button {padding:8px 12px;border-radius:8px;color:var(--action);background:var(--inset)}
+#deviceSync .sync-row {width:100%;display:flex;align-items:center;gap:12px;min-height:46px;padding:10px 14px;color:var(--text);text-align:start;background:transparent;cursor:pointer}
+#deviceSync .sync-row span,.sync-peer>span {flex:1;min-width:0}
+#deviceSync .sync-row>.media-icon:first-child,.sync-peer .media-icon {color:var(--action)}
+#deviceSync .sync-row>.media-icon:last-child {color:var(--muted)}
+#deviceSync .sync-row>.media-icon:last-child svg {width:15px}
+#deviceSync .prefs-switch {margin:0;accent-color:var(--action)}
+#options #deviceSync .sync-row {min-height:52px}
+#deviceSync .sync-row:disabled {opacity:.48;cursor:default}
+#deviceSync summary {list-style:none}
+#deviceSync summary::-webkit-details-marker {display:none}
+#deviceSync details[open]>summary .media-icon:last-child {transform:rotate(90deg)}
+.sync-group>.sync-row+.sync-row,.sync-group>details,.sync-peer {border-top:1px solid var(--line)}
+#deviceSync .sync-peer {display:flex;align-items:center;gap:12px;padding:12px 14px}
+.sync-peer small {display:block;color:var(--muted);font-size:.8rem;margin-top:2px}
+.sync-peer span,.pair-code output {overflow-wrap:anywhere}
+.sync-peer button {flex:none}
+.pair-panel {padding:2px 14px 14px}
+.pair-choices {display:flex;flex-wrap:wrap;gap:8px}
+.pair-choices button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--action)}
+.pair-code:not([hidden]) {display:grid;justify-items:center;gap:8px;margin-top:12px}
+.pair-code img {border-radius:6px;background:white}
+.pair-code output {white-space:pre-line;text-align:center;font: .9rem/1.5 ui-monospace,monospace;user-select:text}
+.pair-entry {display:grid;gap:10px;margin-top:12px}
+#deviceSync .pair-entry label {display:grid;gap:4px;color:var(--muted);font-size:.84rem}
+#deviceSync .pair-entry input {box-sizing:border-box;width:100%;min-width:0;height:42px;background:var(--card);color:var(--text);padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.pair-entry button {justify-self:start;padding:9px 14px;border-radius:8px;background:var(--action);color:var(--card)}
+.pair-entry button:disabled {opacity:.45}
+.sync-status:not(:empty),.sync-conflicts:not(:empty) {display:block;padding:10px 14px;color:var(--muted);border-top:1px solid var(--line)}
+.sync-conflicts strong {display:block}
+#gameAlbum [hidden],#deviceSync [hidden] {display:none!important}
+.album-transfer {padding:6px 14px 10px;display:grid;gap:5px;font-variant-numeric:tabular-nums}
+.album-transfer[hidden]{display:none}
+.album-transfer small{overflow-wrap:anywhere}
+.album-transfer progress{width:100%;height:6px;accent-color:var(--accent,currentColor)}
+
+.album-player {display:flex;flex-direction:column;width:100%;height:100%;color:var(--text);background:var(--inset)}
+.album-player video,.album-preview .album-player video {display:block;width:100%;height:0;flex:1 1 0;min-height:0;max-height:none;object-fit:contain;background:#171a19;border-radius:0}
+.album-viewer-stage .album-player {width:100%;height:100%;min-height:0;overflow:hidden}
+.album-player-bar {display:flex;flex:none;gap:6px;align-items:center;padding:0 5px;background:var(--card);border:1px solid var(--line);border-radius:0 0 9px 9px}
+#gameAlbum .album-player-bar button,.album-preview .album-player-bar button {display:grid;place-items:center;flex:none;width:38px;height:44px;padding:0;border:0;color:var(--action);background:transparent}
+.album-player-bar .media-icon svg {width:18px;height:18px}
+.album-preview .album-player {min-width:0;--card:#1b1c1f;--inset:#121316;--text:#fafafa;--line:#55575c;--action:#fafafa}
+.album-preview .album-player-bar {min-width:0;border:0;border-radius:0;padding:2px 12px}
+.album-clock {font-size:.76rem;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--text)}
+#gameAlbum .album-seek,.album-preview .album-seek {appearance:none;flex:1;min-width:20px;height:32px;padding:0;margin:0 3px;border:0;background:transparent;box-shadow:none;accent-color:var(--action)}
+.album-seek::-webkit-slider-runnable-track {height:4px;border-radius:4px;background:linear-gradient(to right,var(--action) var(--played),var(--line) var(--played))}
+.album-seek::-webkit-slider-thumb {appearance:none;width:12px;height:12px;margin-top:-4px;border-radius:50%;background:var(--action)}
+.custom-card-form {width:min(88vw,390px);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid var(--line)}
+.custom-card-form form {display:grid;gap:14px}
+.custom-card-form h2 {margin:0;font-size:1.15rem}
+.custom-card-form form>label {display:grid;gap:6px}
+.custom-card-form input:not([type=radio]):not([hidden]) {font:inherit;background:var(--surface,var(--paper));color:inherit;padding:9px;border:1px solid var(--line);border-radius:8px}
+.custom-actions,.custom-art,.custom-generations {display:flex;align-items:center;gap:12px}
+.custom-art img {width:52px;aspect-ratio:768/958;object-fit:contain;border-radius:4px}
+.custom-actions {justify-content:flex-end}
+.custom-card-form button {font:inherit;padding:8px 14px;color:inherit;background:var(--raised,var(--control));border:0;border-radius:8px}
+.custom-card-form .custom-actions button:last-child {background:var(--active,var(--blue));color:var(--page,var(--paper))}
+.custom-card-form small:empty {display:none}

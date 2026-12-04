@@ -13,6 +13,7 @@ header,.top,.section,.bar,.week,.search,.item,.filters{display:flex;gap:8px;alig
  #oneDay .item{min-height:44px;padding-block:4px;contain-intrinsic-size:auto 44px}
  #oneDay .item vault-face{width:24px;height:35px}
 }
+.month-pages{position:relative;overflow:hidden}.month-pages .departing{position:absolute;inset:0 0 auto;pointer-events:none}
 #monthPanel{touch-action:pan-y pinch-zoom}
 .top{float:right}.search{clear:both}main{padding-top:12px}h1{margin-top:4px}.item vault-face{width:28px;height:40px;object-fit:contain;flex-shrink:0}.item>div{flex:1;min-width:0}.item{content-visibility:auto;contain-intrinsic-size:auto 58px}
 html.dark{color-scheme:dark}.dark :is(body,main,.panel,.search,.filters select,.quiet,dialog,#oneDay .section){background:#202b25;color:#dae6de}.dark :is(.d1,.d2,.d3,.months button,.today,.picked){color:#173a2c}.dark .days .on{color:white}</style><link rel="stylesheet" href="appearance.css">
@@ -21,7 +22,7 @@ html.dark{color-scheme:dark}.dark :is(body,main,.panel,.search,.filters select,.
 <div class="filters"><select id="gen" aria-label="世代"><option value="">全部世代</option><option value="1">NS1</option><option value="2">NS2</option></select><select id="region" aria-label="发售地区"><option value="">各地区最早发售</option></select></div>
 <section id="searchPanel" class="panel" hidden><div class="section"><h2>匹配的卡带</h2><small id="matches"></small></div><div id="results"></div><button class="quiet" id="more">显示更多</button></section>
 <div id="layout"><section class="panel" id="monthPanel"><div class="bar"><button class="jump" id="jump" aria-label="选择年份和月份"></button><div class="arrows"><button id="prev" aria-label="上个月">‹</button><button id="next" aria-label="下个月">›</button></div></div>
-<div class="week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div id="days" class="days"></div><div class="legend">数字为发售版本数 · 颜色越深，当日发售越集中</div></section>
+<div class="week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div class="month-pages"><div id="days" class="days"></div></div><div class="legend">数字为发售版本数 · 颜色越深，当日发售越集中</div></section>
 <section class="panel" id="oneDay"><div class="section"><h2 id="dayTitle"></h2><small id="dayCount"></small></div><div id="items"></div></section></div></main>
 <dialog id="picker"><div class="section"><h2 id="pickerTitle">选择年份</h2><button id="close" class="quiet">关闭</button></div><div id="pickerBody"></div></dialog>
 <script type="module">
@@ -123,7 +124,18 @@ $('jump').onclick=()=>picker();$('close').onclick=()=>$('picker').close();
 function moveMonth(direction){
  const next=shift(direction);
  if(next<from||next>to)return;
+ const days=$('days'),pages=days.parentElement;
+ pages.querySelector('.departing')?.remove();
+ days.getAnimations().forEach(animation=>animation.cancel());
+ const outgoing=matchMedia('(prefers-reduced-motion: reduce)').matches?null:days.cloneNode(true);
  selection='';setMonth(next);
+ if(!outgoing)return;
+ outgoing.removeAttribute('id');outgoing.classList.add('departing');outgoing.inert=true;
+ outgoing.setAttribute('aria-hidden','true');pages.append(outgoing);
+ const duration={duration:200,easing:'cubic-bezier(.22,.7,.25,1)'};
+ days.animate([{transform:'translateX('+direction*100+'%)'},{transform:'translateX(0)'}],duration);
+ const exit=outgoing.animate([{transform:'translateX(0)'},{transform:'translateX('+(-direction*100)+'%)'}],duration);
+ exit.onfinish=exit.oncancel=()=>outgoing.remove();
 }
 $('prev').onclick=()=>moveMonth(-1);$('next').onclick=()=>moveMonth(1);
 const monthPanel=$('monthPanel');

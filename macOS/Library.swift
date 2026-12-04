@@ -11,7 +11,10 @@ struct Game: Identifiable {
   var searchNames: [String] = []
   var legacyIDs: [String] = []
 
+  var custom: CustomCard?
+
   func displayTitle(in language: GameTitleLanguage) -> String {
+    if custom != nil { return name }
     if let value = titles[language.rawValue] { return value }
     if language == .simplified { return name }
     if language == .traditional {
@@ -57,12 +60,21 @@ struct TargetPrice: Codable, Equatable {
 }
 
 protocol CollectionRecord {
+  var game: String { get }
+  var gen: Int { get }
+  var custom: CustomCard? { get }
   var region: CardRegion? { get set }
   var catalogMarket: String? { get set }
   var physicalEdition: String? { get set }
 }
 
 extension CollectionRecord {
+  var title: Game { custom?.game(id: game, generation: gen) ?? Game.byID[game]! }
+  var hasValidEdition: Bool {
+    if let custom { return custom.valid(for: game, generation: gen) }
+    return Game.byID[game]?.editions[gen] != nil
+  }
+
   // Older Mac readers can open joint-market records when the specific region is omitted.
   var forBackup: Self {
     var stored = self
@@ -84,6 +96,7 @@ struct CopyRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var id = UUID()
   var game: String
   var gen: Int
+  var custom: CustomCard?
   var cents: Int
   var paidUnrecorded: Bool?
   var currency: PurchaseCurrency = .cny
@@ -96,7 +109,6 @@ struct CopyRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var acquired = ""
   var source = ""
   var note = ""
-  var title: Game { Game.byID[game]! }
   func price(in language: GameTitleLanguage) -> String {
     paidUnrecorded == true ? language.text("价格未记录") : currency.price(cents, in: language)
   }
@@ -113,7 +125,7 @@ extension Game {
     return CardArtwork(resource: (fan ? "parody-" : "") + edition.cover(for: region),
                        number: printedCode ?? edition.label(for: region), layout: layout,
                        caption: fan ? FanCaption(game: self, language: language) : nil,
-                       fallbackTitle: displayTitle(in: language))
+                       fallbackTitle: displayTitle(in: language), custom: custom)
   }
 }
 
@@ -128,13 +140,13 @@ struct WishRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var id = UUID()
   var game: String
   var gen: Int
+  var custom: CustomCard?
   var region: CardRegion?
   var catalogMarket: String?
   var physicalEdition: String?
   var printedCode: String?
   var targetCents: Int?
   var currency: PurchaseCurrency
-  var title: Game { Game.byID[game]! }
   var version: WishVersion { WishVersion(game: game, gen: gen, region: region, editionKey: PhysicalEdition.key(physicalEdition)) }
   var targetPrice: TargetPrice? { targetCents.map { TargetPrice(cents: $0, currency: currency) } }
 }
@@ -145,6 +157,7 @@ extension CopyRecord {
     id = try values.decode(UUID.self, forKey: .id)
     game = try values.decode(String.self, forKey: .game)
     gen = try values.decode(Int.self, forKey: .gen)
+    custom = try values.decodeIfPresent(CustomCard.self, forKey: .custom)
     cents = try values.decode(Int.self, forKey: .cents)
     let unrecorded = try values.decodeIfPresent(Bool.self, forKey: .paidUnrecorded)
     paidUnrecorded = unrecorded == true && cents == 0 ? true : nil
@@ -238,6 +251,7 @@ final class Library: ObservableObject {
   }
   @Published var message: String?
   private let file: URL
+  private(set) var revision: UInt64 = 0
   private var readFailed = false
   static let samples: [CopyRecord] = [
     ("metroid", 1, 219), ("animal", 1, 259), ("kong", 2, 378), ("tears", 2, 399),
@@ -271,7 +285,16 @@ final class Library: ObservableObject {
     try document(url).rows
   }
   static func document(_ url: URL) throws -> CollectionFile {
-    var data = try JSONDecoder().decode(CollectionFile.self, from: Data(contentsOf: url))
+    try validated(JSONDecoder().decode(CollectionFile.self, from: Data(contentsOf: url)))
+  }
+  var syncAvailable: Bool { !readFailed }
+  func syncDocument() throws -> Any {
+    let hasCustom = rows.contains { $0.custom != nil } || wishes.contains { $0.custom != nil }
+    let doc = CollectionFile(version: hasCustom ? 6 : 5, rows: rows.map(\.forBackup), wishes: wishes.map(\.forBackup))
+    return try JSONSerialization.jsonObject(with: JSONEncoder().encode(doc))
+  }
+  static func validated(_ document: CollectionFile) throws -> CollectionFile {
+    var data = document
     for i in data.rows.indices {
       data.rows[i].readCatalogMarket()
       if let id = Game.replacements[data.rows[i].game] { data.rows[i].game = id }
@@ -288,16 +311,16 @@ final class Library: ObservableObject {
       data.wishes[i].physicalEdition = PhysicalEdition.trimmed(data.wishes[i].physicalEdition)
       if let canonical = Game.replacements[data.wishes[i].game] { data.wishes[i].game = canonical }
     }
-    guard (1...5).contains(data.version),
+    guard (1...6).contains(data.version),
       Set(data.wishes.map(\.id)).count == data.wishes.count,
       Set(data.wishes.map(\.version)).count == data.wishes.count,
       Set(data.wishes.map(\.id)).isDisjoint(with: data.rows.map(\.id)),
       data.wishes.allSatisfy({ wish in
-        Game.byID[wish.game]?.editions[wish.gen] != nil && (wish.targetCents.map(wish.currency.accepts) ?? true)
+        wish.hasValidEdition && (wish.targetCents.map(wish.currency.accepts) ?? true)
       }),
       Set(data.rows.map(\.id)).count == data.rows.count,
       data.rows.allSatisfy({ row in
-        Game.byID[row.game]?.editions[row.gen] != nil && row.currency.accepts(row.cents)
+        row.hasValidEdition && row.currency.accepts(row.cents)
           && (row.targetPrice.map { $0.currency.accepts($0.cents) } ?? true)
       })
     else { throw LibraryError.invalid }
@@ -309,7 +332,8 @@ final class Library: ObservableObject {
     let rows = rows.map(\.forBackup)
     let wishes = wishes.map(\.forBackup)
     let hasEdition = rows.contains { $0.physicalEdition != nil } || wishes.contains { $0.physicalEdition != nil }
-    let version = hasEdition ? 5 : (rows.contains { $0.targetPrice != nil } ? 4 : 3)
+    let hasCustom = rows.contains { $0.custom != nil } || wishes.contains { $0.custom != nil }
+    let version = hasCustom ? 6 : hasEdition ? 5 : (rows.contains { $0.targetPrice != nil } ? 4 : 3)
     try encoder.encode(CollectionFile(version: version, rows: rows, selectedID: selectedID, wishes: wishes)).write(
       to: url, options: .atomic)
   }
@@ -322,6 +346,7 @@ final class Library: ObservableObject {
     try Self.write(updated, to: file, selectedID: updated.indices.contains(next) ? updated[next].id : nil, wishes: updatedWishes ?? wishes)
     if let updatedWishes { wishes = updatedWishes }
     rows = updated
+    revision &+= 1
     selected = next
   }
   func saveWish(_ wish: WishRecord) throws {
@@ -343,7 +368,6 @@ final class Library: ObservableObject {
     var copy = copy
     copy.physicalEdition = PhysicalEdition.trimmed(copy.physicalEdition)
     copy.targetPrice = wish.targetPrice
-    copy.addedAt = Date()
     try commit(rows + [copy], selecting: copy.id, wishes: wishes.filter { $0.id != wish.id })
   }
 
@@ -376,10 +400,8 @@ final class Library: ObservableObject {
     var row = row
     row.physicalEdition = PhysicalEdition.trimmed(row.physicalEdition)
     if index == updated.count {
-      row.addedAt = Date()
       updated.append(row)
     } else {
-      row.addedAt = updated[index].addedAt
       row.targetPrice = updated[index].targetPrice
       updated[index] = row
     }

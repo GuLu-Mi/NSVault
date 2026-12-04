@@ -3,9 +3,26 @@
 #[cfg(windows)]
 mod updates;
 #[cfg(windows)]
+mod sync_service;
+#[cfg(windows)]
 mod entry_link;
 #[cfg(any(windows, test))]
 mod update_release;
+
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use tauri::Manager;
+
+#[cfg(windows)]
+#[derive(Default)]
+struct AlbumWindowState(AtomicBool);
+
+#[cfg(windows)]
+#[tauri::command]
+fn set_album_preview_open(open: bool, state: tauri::State<AlbumWindowState>) {
+    state.0.store(open, Ordering::Relaxed);
+}
 
 fn main() {
     #[cfg(windows)]
@@ -13,8 +30,40 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.manage(updates::UpdateState::default())
-        .setup(entry_link::attach)
-        .invoke_handler(tauri::generate_handler![updates::check_update, updates::install_update, entry_link::take_entry_link])
+        .manage(sync_service::LocalSync::default())
+        .manage(AlbumWindowState::default())
+        .on_page_load(|webview, page| {
+            if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
+                webview.state::<AlbumWindowState>().0.store(false, Ordering::Relaxed);
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<AlbumWindowState>().0.load(Ordering::Relaxed) {
+                    if let Some(view) = window.get_webview_window("main") {
+                        if view.eval("window.vaultAlbumBack()").is_ok() {
+                            api.prevent_close();
+                        }
+                    }
+                }
+            }
+        })
+        .setup(|app| {
+            let window = app.get_webview_window("main").ok_or("Main window missing")?;
+            window.with_webview(|webview| {
+                // Apply to the whole window, including images, media and editable fields.
+                let result = unsafe {
+                    webview.controller().CoreWebView2()
+                        .and_then(|view| view.Settings())
+                        .and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false))
+                };
+                if let Err(error) = result {
+                    eprintln!("Could not disable WebView2 context menus: {error}");
+                }
+            })?;
+            entry_link::attach(app)
+        })
+        .invoke_handler(tauri::generate_handler![set_album_preview_open, sync_service::local_sync, updates::check_update, updates::install_update, entry_link::take_entry_link])
         .plugin(tauri::plugin::Builder::<_, ()>::new("project-link")
         .on_navigation(|_, url| {
             if matches!(url.host_str(),Some("tauri.localhost" | "localhost" | "127.0.0.1")) || !matches!(url.scheme(), "https" | "http") {
