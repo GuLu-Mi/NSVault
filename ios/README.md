@@ -70,6 +70,13 @@ bash ios/tools/verify-ipa.sh --unsigned ".build/ios/$ipa"
 
 公开仓库的 Actions 构件可被有读取权限的 GitHub 用户下载。工作流在公开仓库仍构建和校验 IPA，并把 SHA-256 写入运行摘要。确认已获得随包素材的公开再分发许可后，可在仓库的 Actions 变量中将 `NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS` 设为 `true` 以启用构件上传。个人自签交付可在私有仓库运行工作流，或在 Mac 上保留本地构件。
 
+也可在公开仓库的构建分支提供短期公钥证书 `.github/ios-handoff-recipient.crt`，由 Actions 加密包含 IPA、校验文件和报告的 ZIP。下载构件并解包得到 `NSVault-iOS-build.cms` 后，持有本地私钥的人可用 OpenSSL 3 解密，再按下方流程验证 SHA-256。私钥保存在 Git 之外。
+
+```powershell
+openssl cms -decrypt -binary -inform DER -in NSVault-iOS-build.cms `
+  -inkey <本地私钥路径> -out NSVault-iOS-build.zip
+```
+
 1. 从通过的 macOS Actions run 下载构件 ZIP 并解包。在 PowerShell 中把计算出的 IPA SHA-256 与 `.sha256` 的第一列比对。
 
    ```powershell

@@ -4,6 +4,7 @@ import json
 import mimetypes
 from pathlib import Path
 import sys
+import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -11,6 +12,16 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 MIME = {'.glb': 'model/gltf-binary', '.js': 'text/javascript', '.wav': 'audio/wav', '.webp': 'image/webp'}
+
+
+def wait_for(page, predicate):
+    # The production CSP forbids eval. Playwright's wait_for_function runs its string through eval.
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if page.evaluate(predicate):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f'Condition did not become true: {predicate}')
 
 BRIDGE = '''
 if (window === window.top) {
@@ -97,7 +108,7 @@ def check(browser, directory):
     page.route('http://127.0.0.1:47380/session/**', serve)
     page.add_init_script(BRIDGE)
     page.goto('http://127.0.0.1:47380/session/index.html')
-    page.wait_for_function('window.timelineCatalog?.length > 0')
+    wait_for(page, 'window.timelineCatalog?.length > 0')
     fixtures = json.loads((ROOT / 'ios/Tests/Fixtures/backup-schemas.json').read_text(encoding='utf-8'))
     page.evaluate(SCHEMA_CHECK, {'fixtures': fixtures})
 
@@ -107,12 +118,12 @@ def check(browser, directory):
     page.evaluate('(backup) => window.vaultTest.backup = JSON.stringify(backup)', fixtures[5])
     page.locator('#importBtn').click()
     page.locator('#noticeOK').click()
-    page.wait_for_function("JSON.parse(sessionStorage.getItem('native-state'))?.records.length===1")
+    wait_for(page, "JSON.parse(sessionStorage.getItem('native-state'))?.records.length===1")
     page.locator('#importBtn').click()
     expect(page.locator('#noticeText')).to_contain_text('0')
     page.locator('#noticeOK').click()
     page.locator('#exportBtn').click()
-    page.wait_for_function("window.vaultTest.exported?.rows[0].custom.name==='Offline test card'")
+    wait_for(page, "window.vaultTest.exported?.rows[0].custom.name==='Offline test card'")
     page.locator('#noticeOK').click()
 
     page.reload()
@@ -122,7 +133,7 @@ def check(browser, directory):
     expect(page.locator('#detailTitle')).to_have_text('Offline test card')
     page.locator('#gameAlbum .album-empty').click()
     page.locator('#gameAlbum [aria-label="Play video · Sample.mov"]').click()
-    page.wait_for_function("window.nativeCalls.some(call => call.op==='media.preview' && call.payload.id==='capture')")
+    wait_for(page, "window.nativeCalls.some(call => call.op==='media.preview' && call.payload.id==='capture')")
     page.locator('#close').click()
     page.locator('[data-tab=timeline]').click()
     calendar = page.frame_locator('#calendar')
@@ -138,7 +149,7 @@ def check(browser, directory):
     pair.locator('input').last.fill('192.168.1.20:47381')
     expect(pair.locator('button')).to_be_enabled()
     pair.locator('button').click()
-    page.wait_for_function("window.nativeCalls.some(call => call.op==='sync.request' && call.payload.Op==='pair' && call.payload.Address==='192.168.1.20:47381')")
+    wait_for(page, "window.nativeCalls.some(call => call.op==='sync.request' && call.payload.Op==='pair' && call.payload.Address==='192.168.1.20:47381')")
     assert not errors, errors
     page.close()
 

@@ -18,6 +18,7 @@ export async function createPlatform() {
   let revision = initial.revision;
   const preferences = {...initial.preferences};
   let sounds = {...initial.sounds};
+  let soundRevision = 0, renew;
   let write = Promise.resolve();
   return {
     native: true,
@@ -46,13 +47,25 @@ export async function createPlatform() {
       return task;
     },
     soundURL: name => sounds[name],
+    refreshSounds() {
+      if (!Object.keys(sounds).length) return;
+      if (!renew) {
+        const expected = soundRevision;
+        renew = request('documents.sounds').then(current => {
+          if (expected === soundRevision) sounds = {...current};
+        }).finally(() => { renew = null; });
+      }
+      return renew;
+    },
     async chooseSound(name) {
       const result = await request('documents.pickSound', {name});
       sounds[name] = result.url;
+      soundRevision++;
     },
     async resetSounds() {
       await request('documents.resetSounds');
       sounds = {};
+      soundRevision++;
     },
     async entryReady() {
       const pending = await request('links.ready');

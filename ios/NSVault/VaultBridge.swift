@@ -152,6 +152,8 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
             return ["url": try await documents.pickSound(Self.text(payload, "name", limit: 32))]
         case "documents.resetSounds":
             try documents.resetSounds()
+        case "documents.sounds":
+            return documents.sounds()
         case "media.pick", "media.list", "media.preview", "media.remove", "media.share", "media.thumbnail":
             return try await runMedia(op, payload)
         case "sync.request":

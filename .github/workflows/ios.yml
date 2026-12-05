@@ -41,6 +41,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-26
@@ -48,7 +52,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       GO_VERSION: '1.26.7'
-      BUILD_NUMBER: ${{ inputs.build_number || '1' }}
+      BUILD_NUMBER: ${{ inputs.build_number || '' }}
     defaults:
       run:
         shell: bash
@@ -78,10 +82,14 @@ jobs:
           go_version=$(go version)
           grep -Fxq 'Xcode 26.6' <<< "$xcode"
           grep -Fxq "go version go$GO_VERSION darwin/arm64" <<< "$go_version"
+          if [[ -z "$BUILD_NUMBER" ]]; then
+            BUILD_NUMBER=$(awk '$1 == "CURRENT_PROJECT_VERSION" && $2 == "=" { print $3 }' ios/Config/Base.xcconfig)
+          fi
           if [[ ! "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]]; then
             echo 'build_number must be an integer from 1 through 9999' >&2
             exit 1
           fi
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           device_sdk=$(xcrun --sdk iphoneos --show-sdk-version)
           sim_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
           sdk_build=$(xcrun --sdk iphoneos --show-sdk-build-version)
@@ -214,3 +222,31 @@ jobs:
         if: ${{ !github.event.repository.private && vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS != 'true' }}
         run: |
           echo 'IPA verified on this runner. Artifact upload is disabled for public repositories until redistribution of the bundled artwork is authorized.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the IPA for a private handoff
+        id: handoff
+        if: ${{ github.event_name == 'push' && !github.event.repository.private && vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS != 'true' && hashFiles('.github/ios-handoff-recipient.crt') != '' }}
+        env:
+          IPA_NAME: ${{ steps.ipa.outputs.name }}
+        run: |
+          openssl=/opt/homebrew/opt/openssl@3/bin/openssl
+          recipient=.github/ios-handoff-recipient.crt
+          "$openssl" x509 -in "$recipient" -noout -checkend 0
+          archive="$RUNNER_TEMP/NSVault-iOS-build.zip"
+          (
+            cd .build/ios/distribution
+            zip -0 "$archive" "$IPA_NAME" "$IPA_NAME.sha256" build-report.txt
+          )
+          "$openssl" cms -encrypt -binary -aes-256-gcm -outform DER \
+            -in "$archive" -out "$RUNNER_TEMP/NSVault-iOS-build.cms" "$recipient"
+          echo 'Private handoff: download the encrypted artifact and use the local recipient key to decrypt it.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the encrypted handoff
+        if: ${{ steps.handoff.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: NSVault-iOS-${{ steps.ipa.outputs.version }}-build-${{ env.BUILD_NUMBER }}-private
+          path: ${{ runner.temp }}/NSVault-iOS-build.cms
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

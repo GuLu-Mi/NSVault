@@ -463,8 +463,16 @@ function loadViewer(){
 const sounds=new Map();
 function play(name){
  if(preference('vault-sounds')!=='true')return;
- if(!sounds.has(name))sounds.set(name,new Audio((platform.native?platform.soundURL(name):VaultLibrary.soundURL(name))||'sounds/'+name+'.wav'));
+ const source=(platform.native?platform.soundURL(name):VaultLibrary.soundURL(name))||'sounds/'+name+'.wav';
+ const cached=sounds.get(name);
+ if(cached?.getAttribute('src')!==source){cached?.pause();sounds.set(name,new Audio(source))}
  const sound=sounds.get(name);sound.currentTime=0;sound.play().catch(()=>{});
+}
+if(platform.native){
+ const renewSounds=()=>{if(!document.hidden)platform.refreshSounds()?.catch(()=>{})};
+ document.addEventListener('visibilitychange',renewSounds);
+ // The loopback resource server keeps registered URLs alive for 30 minutes.
+ setInterval(renewSounds,20*60*1000);
 }
 function textButton(label,action,cls=''){
  const button=btn(cls,'',action);button.textContent=label;return button;
