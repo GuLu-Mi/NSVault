@@ -35,3 +35,14 @@ collection.json
 !/catalog/physical-editions.json
 
 windows/src-tauri/binaries/
+
+# Local iOS signing and build outputs
+ios/Config/Local.xcconfig
+xcuserdata/
+*.ipa
+*.ipa.sha256
+*.xcarchive/
+*.xcresult/
+*.mobileprovision
+*.provisionprofile
+**/ExportOptions.local.plist

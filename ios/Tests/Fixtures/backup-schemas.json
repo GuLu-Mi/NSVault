@@ -1,0 +1,8 @@
+[
+  {"version":1,"rows":[{"id":"a1111111-1111-4111-8111-111111111111","game":"g-9a75b5615100888d","gen":1,"cents":0,"catalogMarket":"CHT"}]},
+  {"version":2,"rows":[{"id":"a2222222-2222-4222-8222-222222222222","game":"g-1aa0c57dc3bb8b4d","gen":1,"currency":"HKD","cents":12950,"region":"HK","acquired":"2025-06-02","addedAt":760000001}]},
+  {"version":3,"rows":[{"id":"A3333333-3333-4333-8333-333333333333","game":"g-1aa0c57dc3bb8b4d","gen":1,"cents":0,"paidUnrecorded":true,"region":"TW"}],"wishes":[{"id":"B3333333-3333-4333-8333-333333333333","game":"g-1aa0c57dc3bb8b4d","gen":1,"currency":"JPY","targetCents":150000}]},
+  {"version":4,"rows":[{"id":"a4444444-4444-4444-8444-444444444444","game":"g-1aa0c57dc3bb8b4d","gen":1,"currency":"USD","cents":0,"targetPrice":{"currency":"JPY","cents":220000},"printedCode":"LA-H-ABCDE-JPN"}],"wishes":[]},
+  {"version":5,"rows":[{"id":"a5555555-5555-4555-8555-555555555555","game":"g-1aa0c57dc3bb8b4d","gen":1,"currency":"HKD","cents":16500,"physicalEdition":"Store Exclusive"},{"id":"b5555555-5555-4555-8555-555555555555","game":"g-1aa0c57dc3bb8b4d","gen":1,"currency":"CNY","cents":16900,"physicalEdition":"Other Copy"}],"wishes":[]},
+  {"version":6,"rows":[{"id":"a6666666-6666-4666-8666-666666666666","game":"custom-12345678-1234-4321-8888-000000000045","gen":2,"currency":"KRW","cents":123400,"custom":{"name":"Offline test card"}}],"wishes":[]}
+]

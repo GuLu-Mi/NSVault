@@ -52,7 +52,10 @@ export class Viewer {
     stage.append(this.renderer.domElement);
     this.version = 0;
     this.resize();
-    new ResizeObserver(() => this.resize()).observe(stage);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(stage);
+    this.listeners = new AbortController();
+    const events = {signal:this.listeners.signal};
     stage.addEventListener('pointermove', e => {
       if (e.pointerType !== 'mouse' && !e.buttons) return;
       if (this.tapStart && Math.hypot(e.clientX-this.tapStart.x,e.clientY-this.tapStart.y)>10) {
@@ -62,7 +65,7 @@ export class Viewer {
       if (!last) return;
       const sensitivity = Math.PI / (stage.clientWidth*.48);
       this.rotate((e.clientX-last.x)*sensitivity,(e.clientY-last.y)*sensitivity*.52);
-    });
+    },events);
     stage.addEventListener('pointerdown', e => {
       this.returnMotion = null;
       if (this.animateReset && e.pointerType==='touch') {
@@ -71,9 +74,9 @@ export class Viewer {
       }
       stage.focus(); this.last = {x:e.clientX,y:e.clientY};
       if (e.pointerType !== 'mouse') stage.setPointerCapture(e.pointerId);
-    });
-    stage.addEventListener('pointerleave', () => { this.last = null; });
-    stage.addEventListener('pointercancel', () => { this.last = this.tapStart = this.lastTap = null; });
+    },events);
+    stage.addEventListener('pointerleave', () => { this.last = null; },events);
+    stage.addEventListener('pointercancel', () => { this.last = this.tapStart = this.lastTap = null; },events);
     stage.addEventListener('pointerup', e => {
       if (!this.animateReset || e.pointerType!=='touch') return;
       const start=this.tapStart, previous=this.lastTap;
@@ -83,16 +86,16 @@ export class Viewer {
         this.doubleTapTime=e.timeStamp;
         this.reset(true);
       } else this.lastTap={x:e.clientX,y:e.clientY,time:e.timeStamp};
-    });
+    },events);
     stage.addEventListener('dblclick', e => {
       // Some WebViews synthesize a mouse double-click after the two touch releases.
       if (this.animateReset && this.doubleTapTime!=null && e.timeStamp-this.doubleTapTime<450) return;
       this.reset(this.animateReset);
-    });
+    },events);
     stage.addEventListener('keydown', e => {
       const delta = {ArrowLeft:[-Math.PI/8,0],ArrowRight:[Math.PI/8,0],ArrowUp:[0,-Math.PI/12],ArrowDown:[0,Math.PI/12]}[e.key];
       if (delta) { e.preventDefault(); this.rotate(...delta); }
-    });
+    },events);
   }
   rotate(yaw,pitch) {
     this.returnMotion = null;
@@ -145,6 +148,16 @@ export class Viewer {
     this.tapStart = this.lastTap = this.doubleTapTime = null;
     this.yaw.clear();
     this.texture?.dispose(); this.texture = null;
+  }
+  dispose() {
+    this.close();
+    this.listeners.abort();
+    this.resizeObserver.disconnect();
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.renderer.forceContextLoss();
   }
   async show(card, img) {
     this.close();

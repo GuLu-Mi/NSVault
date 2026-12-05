@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NS Vault WKWebView probe</title>
+<link rel="stylesheet" href="ios.css">
+<main class="ios-probe">
+  <h1>NS Vault WKWebView probe</h1>
+  <p id="probe-status" role="status">Running WKWebView probe</p>
+  <ul id="probe-checks"></ul>
+  <button id="probe-repeat" type="button">Run probe again</button>
+  <button id="probe-audio" type="button">Play sample sound</button>
+  <output id="probe-audio-status" aria-live="polite"></output>
+  <div id="probe-stage" aria-hidden="true"></div>
+  <iframe id="probe-calendar" title="Release calendar" hidden></iframe>
+</main>
+<script src="viewer.js"></script>
+<script type="module" src="probe.js"></script>
+</html>

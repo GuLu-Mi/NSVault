@@ -1,0 +1,5 @@
+IOS_APP_BUNDLE_IDENTIFIER = app.nsvault.ios.personal
+// DEVELOPMENT_TEAM = your Personal Team identifier
+// CURRENT_PROJECT_VERSION = 2
+// NSVAULT_RELEASE_OWNER = ZYXWVU1
+// NSVAULT_RELEASE_REPO = NSVault

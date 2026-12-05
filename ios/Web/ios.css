@@ -1,0 +1,10 @@
+html[data-platform="ios"] :is(input,textarea,select) { font-size: max(16px, 1em); }
+html[data-platform="ios"] dialog.sheet { max-height: calc(100dvh - 24px); }
+.ios-startup-error, .ios-probe { margin: 24px auto; padding: 16px; max-width: 40rem; font: 1rem system-ui; }
+.ios-probe button, .ios-startup-error button { min-height: 44px; }
+.ios-probe li { margin-block: 4px; }
+#probe-stage { width: 140px; height: 160px; }
+.ios-album-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#gameAlbum .album-media-row > .album-filename { margin-inline-end: 10px; }
+#deviceSync .sync-peer { flex-wrap: wrap; }
+.ios-backup-scope { display: block; margin: 8px 0 16px; color: var(--muted); }

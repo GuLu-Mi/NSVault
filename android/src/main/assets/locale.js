@@ -1,10 +1,29 @@
+import {preference} from './platform.js';
+
 const supported=['zh-Hans','zh-Hant','en','ja','ko'];
 const system=navigator.language;
 const preferred=/^zh/i.test(system)?(/TW|HK|Hant|MO/i.test(system)?'zh-Hant':'zh-Hans'):system.split('-')[0];
-export const language=localStorage.getItem('vault-language')||document.documentElement.dataset.defaultLanguage||(supported.includes(preferred)?preferred:'en');
+export const language=preference('vault-language')||document.documentElement.dataset.defaultLanguage||(supported.includes(preferred)?preferred:'en');
 export const defaultCurrency={'zh-Hans':'CNY','zh-Hant':'HKD',en:'USD',ja:'JPY',ko:'KRW'}[language];
 const translations=(await fetch(document.documentElement.dataset.localeFile||'locales.json').then(r=>r.json()))[language]||{};
 const labels={
+ '局域网地址（必填）':['區域網路位址（必填）','Local network address (required)','ローカルネットワークアドレス（必須）','로컬 네트워크 주소(필수)'],
+ '请在系统设置中允许 NS Vault 使用本地网络，并确认两端在同一 Wi-Fi。':['請在系統設定中允許 NS Vault 使用本機網路，並確認兩端連上同一 Wi-Fi。','Allow Local Network access for NS Vault in Settings and check that both devices use the same Wi-Fi.','設定で NS Vault のローカルネットワークを許可し、両方の端末を同じ Wi-Fi に接続してください。','설정에서 NS Vault의 로컬 네트워크 접근을 허용하고 두 기기를 같은 Wi-Fi에 연결하세요.'],
+ '设备身份无法确认，请核对地址或重新配对。':['無法確認裝置身分，請核對位址或重新配對。','Could not verify the device. Check the address or pair again.','端末の身元を確認できません。アドレスを確認するか、再ペアリングしてください。','기기를 확인할 수 없습니다. 주소를 확인하거나 다시 페어링하세요.'],
+ '更新设备地址':['更新裝置位址','Update device address','端末アドレスを更新','기기 주소 업데이트'],
+ '从照片添加':['從照片加入','Add from Photos','写真から追加','사진에서 추가'],
+ '从文件添加':['從檔案加入','Add from Files','ファイルから追加','파일에서 추가'],
+ '分享原件':['分享原始檔','Share original','オリジナルを共有','원본 공유'],
+ '无法打开链接。':['無法開啟連結。','Could not open the link.','リンクを開けません。','링크를 열 수 없습니다.'],
+ '无法读取所选音效。':['無法讀取選取的音效。','Could not read the selected sound.','選択した効果音を読み込めません。','선택한 효과음을 읽을 수 없습니다.'],
+ '这份卡带已被移除。':['此卡帶已移除。','This copy was removed.','このカードは削除されています。','이 카드는 삭제되었습니다.'],
+ '收藏正在更新，请重试。':['收藏正在更新，請再試一次。','The collection is updating. Try again.','コレクションを更新中です。再試行してください。','컬렉션을 업데이트 중입니다. 다시 시도하세요.'],
+ '备份文件过大。':['備份檔案過大。','The backup file is too large.','バックアップファイルが大きすぎます。','백업 파일이 너무 큽니다.'],
+ '不支持此收藏备份版本。':['不支援此收藏備份版本。','This collection backup version is unsupported.','このバックアップのバージョンには対応していません。','지원하지 않는 컬렉션 백업 버전입니다.'],
+ '备份包含收藏、心愿和自定义卡带。相册原件通过设备同步迁移。':['備份包含收藏、心願與自訂卡帶。相簿原始檔透過裝置同步移轉。','Backups include your collection, wishlist and custom cartridges. Use device sync to transfer album originals.','バックアップにはコレクション、ウィッシュリスト、カスタムカードが含まれます。アルバムの原本は端末同期で転送できます。','백업에는 컬렉션, 위시리스트, 사용자 지정 카드가 포함됩니다. 앨범 원본은 기기 동기화로 전송하세요.'],
+ '打开发布页':['開啟發行頁','Open releases','リリースページを開く','릴리스 열기'],
+ '下载后请沿用原账号重新签名安装。':['下載後請沿用原帳號重新簽署安裝。','Download and sign again with the same account before installing.','ダウンロード後、同じアカウントで再署名してインストールしてください。','다운로드한 뒤 같은 계정으로 다시 서명하고 설치하세요.'],
+ '尚无 iOS 正式安装包。测试构件可从 GitHub Actions 下载。':['尚無 iOS 正式安裝包。測試構件可從 GitHub Actions 下載。','No iOS release yet. Test builds are available from GitHub Actions.','iOS の正式リリースはまだありません。テストビルドは GitHub Actions から取得できます。','아직 iOS 정식 릴리스가 없습니다. 테스트 빌드는 GitHub Actions에서 다운로드할 수 있습니다.'],
  '实体版本':['實體版本','Physical edition','パッケージ版','패키지 에디션'],
  '选填，可自行填写':['選填，可自行填寫','Optional custom edition','任意の版名を入力','에디션 직접 입력 (선택)'],
  '选择已收录的实体版本':['選擇已收錄的實體版本','Choose a known edition','登録済みの版を選ぶ','등록된 에디션 선택'],

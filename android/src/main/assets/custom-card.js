@@ -38,7 +38,7 @@ async function coverData(file){
     throw Error('cover');
   }finally{URL.revokeObjectURL(url)}
 }
-export function enterCustomCard(t,name,gen,onChoose){
+export function enterCustomCard(t,name,gen,onChoose,pickCover){
   const dialog=document.createElement('dialog');dialog.className='custom-card-form';
   const form=document.createElement('form');dialog.append(form);
   function element(tag,text){const n=document.createElement(tag);n.textContent=t(text);return n}
@@ -53,16 +53,30 @@ export function enterCustomCard(t,name,gen,onChoose){
   form.append(generations);
   const image=document.createElement('img');image.hidden=true;image.alt='';
   const picker=document.createElement('input');picker.type='file';picker.accept='image/*';picker.hidden=true;
-  const select=element('button','选择封面');select.type='button';select.onclick=()=>picker.click();
+  const select=element('button','选择封面');select.type='button';
   const art=document.createElement('div');art.className='custom-art';art.append(image,select,picker);form.append(art);
   const error=document.createElement('small');error.setAttribute('role','alert');form.append(error);
   const actions=document.createElement('div');actions.className='custom-actions';
   const cancel=element('button','取消'),next=element('button','下一步');cancel.type='button';cancel.onclick=()=>dialog.close();
   actions.append(cancel,next);form.append(actions);
   let cover;
+  const show=data=>{cover=data;image.src='data:image/jpeg;base64,'+cover;image.hidden=false};
+  select.onclick=async()=>{
+    if(!pickCover){picker.click();return}
+    next.disabled=select.disabled=true;error.textContent='';
+    try{
+      const result=await pickCover();
+      const prefix='data:image/jpeg;base64,';
+      if(!result?.dataURL?.startsWith(prefix))throw Error('cover');
+      const data=result.dataURL.slice(prefix.length);
+      if(!validCustom({name:'cover',cover:data}))throw Error('cover');
+      show(data);
+    }catch(err){if(err.code!=='cancelled')error.textContent=t('无法读取封面图片')}
+    finally{next.disabled=select.disabled=false}
+  };
   picker.onchange=async()=>{
     const file=picker.files[0];if(!file)return;next.disabled=select.disabled=true;error.textContent='';
-    try{cover=await coverData(file);image.src='data:image/jpeg;base64,'+cover;image.hidden=false}
+    try{show(await coverData(file))}
     catch{error.textContent=t('无法读取封面图片')}
     finally{next.disabled=select.disabled=false}
   };
