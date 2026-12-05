@@ -1,0 +1,216 @@
+name: iOS arm64 IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: CFBundleVersion for the unsigned device build
+        default: '1'
+        type: string
+  push:
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+      - 'sync/**'
+      - 'android/src/main/assets/**'
+      - 'android/tools/assets.py'
+      - 'windows/package*.json'
+      - 'windows/src/viewer.js'
+      - 'windows/public/**'
+      - 'macOS/**'
+      - 'assets/**'
+      - 'catalog/**'
+      - 'tools/package-covers.py'
+      - 'LICENSE'
+  pull_request:
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+      - 'sync/**'
+      - 'android/src/main/assets/**'
+      - 'android/tools/assets.py'
+      - 'windows/package*.json'
+      - 'windows/src/viewer.js'
+      - 'windows/public/**'
+      - 'macOS/**'
+      - 'assets/**'
+      - 'catalog/**'
+      - 'tools/package-covers.py'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      GO_VERSION: '1.26.7'
+      BUILD_NUMBER: ${{ inputs.build_number || '1' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Verify the toolchain
+        id: tools
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p .build/ios/distribution
+          xcode=$(xcodebuild -version)
+          go_version=$(go version)
+          grep -Fxq 'Xcode 26.6' <<< "$xcode"
+          grep -Fxq "go version go$GO_VERSION darwin/arm64" <<< "$go_version"
+          if [[ ! "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]]; then
+            echo 'build_number must be an integer from 1 through 9999' >&2
+            exit 1
+          fi
+          device_sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          sim_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          sdk_build=$(xcrun --sdk iphoneos --show-sdk-build-version)
+          echo "sdk=$device_sdk-$sim_sdk-$sdk_build" >> "$GITHUB_OUTPUT"
+          {
+            echo 'NS Vault iOS build report'
+            echo 'Plan baseline: ae67898e74a68b65ca4bf9fe4272b9414b072511'
+            git log -1 --format='Source commit: %H%nSource subject: %s'
+            echo "Actions run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Build number: $BUILD_NUMBER"
+            printf '%s\n' "$xcode" "$go_version"
+            xcrun --sdk iphoneos swift --version
+            echo "iOS SDK: $device_sdk ($sdk_build)"
+            echo "iOS Simulator SDK: $sim_sdk"
+            node --version
+            python3 --version
+          } | tee .build/ios/distribution/build-report.txt
+
+      - name: Cache cover archive
+        uses: actions/cache@v5
+        with:
+          path: .build/covers/NSVault-Covers-0.4.0.tar
+          key: ios-covers-${{ runner.os }}-${{ runner.arch }}-xcode26.6-${{ steps.tools.outputs.sdk }}-go${{ env.GO_VERSION }}-${{ hashFiles('macOS/prepare-covers.sh', 'android/tools/assets.py', 'tools/package-covers.py', 'ios/tools/prepare-web.sh', 'ios/tools/requirements.txt', 'catalog/**', 'windows/package-lock.json') }}
+
+      - name: Run Go regression tests
+        working-directory: sync
+        run: go test ./...
+
+      - name: Generate and validate the offline Web package
+        run: |
+          python3 -m pip install -r ios/tools/requirements.txt playwright==1.58.0
+          bash ios/tools/prepare-web.sh
+          node --test ios/tools/test_platform.mjs
+          python3 -m playwright install chromium webkit
+          python3 ios/tools/test_web.py .build/ios/Web
+
+      - name: Compile Go static archives
+        run: bash ios/tools/build-sync.sh
+
+      - name: Run the simulator suite and WKWebView probe
+        run: |
+          xcodebuild -list -project ios/NSVault.xcodeproj
+          sim_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list devices available --json > .build/ios/simulators.json
+          simulator=$(python3 - "$sim_sdk" <<'PY'
+          import json
+          import sys
+
+          runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-' + sys.argv[1].replace('.', '-')
+          with open('.build/ios/simulators.json') as stream:
+              devices = json.load(stream)['devices'].get(runtime, [])
+          phone = next((device for device in devices if device['name'] == 'iPhone 17'), None)
+          if phone is None:
+              phone = next((device for device in devices if device['name'].startswith('iPhone ')), None)
+          if phone is None:
+              raise SystemExit(f'No available iPhone simulator for {runtime}')
+          print(phone['udid'])
+          PY
+          )
+          xcodebuild -project ios/NSVault.xcodeproj -scheme NSVault -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            -derivedDataPath .build/ios/simulator -resultBundlePath .build/ios/simulator-tests.xcresult \
+            -parallel-testing-enabled NO ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test
+          xcrun xcresulttool get test-results tests --path .build/ios/simulator-tests.xcresult \
+            > .build/ios/simulator-tests.json
+          python3 - <<'PY'
+          import json
+
+          with open('.build/ios/simulator-tests.json') as stream:
+              nodes = json.load(stream)['testNodes']
+          results = []
+          while nodes:
+              node = nodes.pop()
+              if node.get('nodeType') == 'Test Case' and node.get('nodeIdentifier', '').rstrip('()').endswith('/testRealWebKitProbe'):
+                  results.append(node.get('result'))
+              nodes.extend(node.get('children', []))
+          if not results or any(result != 'Passed' for result in results):
+              raise SystemExit(f'Real WKWebView test did not pass: {results}')
+          PY
+          binary=.build/ios/simulator/Build/Products/Debug-iphonesimulator/NSVault.app/NSVault
+          test "$(xcrun lipo -archs "$binary")" = arm64
+          platform=$(xcrun vtool -show-build "$binary")
+          grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$' <<< "$platform"
+          {
+            echo 'Go, offline Web package, bridge, Playwright Chromium and Playwright WebKit: passed'
+            echo "iPhone Simulator (iOS $sim_sdk): XCTest and real WKWebView probe passed"
+            echo 'Simulator Mach-O (arm64)'
+            echo "$platform"
+          } | tee -a .build/ios/distribution/build-report.txt
+
+      - name: Build and verify the unsigned arm64 IPA
+        id: ipa
+        run: |
+          xcodebuild -project ios/NSVault.xcodeproj -scheme NSVault -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath .build/ios/device \
+            ARCHS=arm64 CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app=.build/ios/device/Build/Products/Release-iphoneos/NSVault.app
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$BUILD_NUMBER"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name="NSVault-iOS-$version-arm64-unsigned.ipa"
+          bash ios/tools/package-ipa.sh "$app" ".build/ios/distribution/$name"
+          bash ios/tools/verify-ipa.sh --unsigned ".build/ios/distribution/$name" \
+            | tee -a .build/ios/distribution/build-report.txt
+          (
+            cd .build/ios/distribution
+            shasum -a 256 "$name" > "$name.sha256"
+            shasum -a 256 -c "$name.sha256"
+            cat "$name.sha256" >> build-report.txt
+            echo 'Personal Team install, IPA re-signing, physical device and upgrade checks: not run in CI' >> build-report.txt
+          )
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          cat .build/ios/distribution/build-report.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA, SHA-256 and build report
+        if: ${{ github.event.repository.private || vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: NSVault-iOS-${{ steps.ipa.outputs.version }}-build-${{ env.BUILD_NUMBER }}-arm64-unsigned
+          path: |
+            .build/ios/distribution/${{ steps.ipa.outputs.name }}
+            .build/ios/distribution/${{ steps.ipa.outputs.name }}.sha256
+            .build/ios/distribution/build-report.txt
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Note the artifact visibility
+        if: ${{ !github.event.repository.private && vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS != 'true' }}
+        run: |
+          echo 'IPA verified on this runner. Artifact upload is disabled for public repositories until redistribution of the bundled artwork is authorized.' >> "$GITHUB_STEP_SUMMARY"

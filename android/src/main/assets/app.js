@@ -8,6 +8,7 @@ import {cardLabel,faceArt,paintFace,faceElement} from './card-face.js';
 import {bindCardGloss} from './card-gloss.js';
 import { editAddedTime, displayAddedTime, currencies, money, exportBackup, importBackup, mergeBackup, physicalEditionKey } from './library.js';
 import {language, defaultCurrency, t, gameTitle, localize} from './locale.js';
+import {platform, preference} from './platform.js';
 localize();
 const el = id => document.getElementById(id);
 const glyphs = {
@@ -33,18 +34,52 @@ window.timelineCatalog=releases;
 const catalog=new Map(releases.map(r=>[r.id,r]));
 
 const storageKey='vault-library-v1';
-const saved=VaultLibrary.read() || localStorage.getItem(storageKey);
-function persist(next){
- if(!VaultLibrary.write(JSON.stringify(next))){notice(t('保存失败，请检查设备剩余空间后重试。'));return false}
- records.splice(0,records.length,...next);syncLibrary();document.dispatchEvent(new Event('vault-sync-dirty'));return true
-}
-const records=saved?JSON.parse(saved):[];
+const saved=platform.native ? '' : VaultLibrary.read() || localStorage.getItem(storageKey);
+let records=platform.native ? platform.initial.records : saved?JSON.parse(saved):[];
 if(!Array.isArray(records))throw new Error('Invalid library');
 const migrated=records.some(r=>!r.id);
 for(const record of records){
  record.id??=crypto.randomUUID().toUpperCase();
 }
-if(migrated&&!VaultLibrary.write(JSON.stringify(records)))throw new Error('Migration failed');
+const writeLibrary=next=>platform.native ? platform.replace(next) : VaultLibrary.write(JSON.stringify(next));
+if(migrated && !await writeLibrary(records))throw new Error('Migration failed');
+let writes=Promise.resolve(),saving=0;
+function setRecords(next){
+ records=next;
+ syncLibrary();document.dispatchEvent(new Event('vault-sync-dirty'));
+}
+function persist(update, {replay=true}={}){
+ saving++;
+ const task=writes.then(async()=>{
+  try{
+   let next=update(records);
+   try{
+    if(!await writeLibrary(next))throw Error('storage');
+   }catch(error){
+    if(!platform.native || error.code!=='stale-revision')throw error;
+    setRecords(await platform.refresh());render();
+    if(!replay)return false;
+    next=update(records);
+    await writeLibrary(next);
+   }
+   setRecords(next);return true;
+  }catch(error){
+   const messages={'missing-copy':'这份卡带已被移除。','duplicate-wish':'这个版本已在心愿单中。'};
+   notice(t(error.code==='busy'?'收藏正在更新，请重试。':messages[error.message]||'保存失败，请检查设备剩余空间后重试。'));
+   return false;
+  }finally{saving--}
+ });
+ writes=task;
+ return task;
+}
+async function savePreference(key,value){
+ try{await platform.setPreference(key,value);return true}
+ catch{notice(t('保存失败，请检查设备剩余空间后重试。'));return false}
+}
+async function nativeAction(op,payload,errorMessage){
+ try{return await platform.request(op,payload)}
+ catch(error){if(error.code!=='cancelled')notice(t(errorMessage))}
+}
 const dataMarket=region=>['HK','TW'].includes(region)?'CHT':region;
 function makeCard(release,region=''){
  const r=catalog.get(release);
@@ -52,7 +87,7 @@ function makeCard(release,region=''){
   aliases:r.terms,generation:r.gen,date:r.dates[dataMarket(region)]||'—'};
 }
 const sortKeys={added:'添加时间',price:'价格（按币种）',purchased:'购买时间',name:'名称'};
-let sort=localStorage.getItem('sort-key')||'added',dir=Number(localStorage.getItem('sort-dir'))||1;
+let sort=preference('sort-key')||'added',dir=Number(preference('sort-dir'))||1;
 const collator=new Intl.Collator(language,{numeric:true,sensitivity:'base'});
 const games=new Map();
 for(const release of releases){
@@ -106,9 +141,9 @@ function syncLibrary(){
 }
 syncLibrary();
 const names={shelf:'陈列架',wish:'心愿单',timeline:'发售时间线'};
-const state={tab:'shelf',gen:0,selected:owned[0]?.id,fan:localStorage.getItem('vault-fan')==='true',search:false,query:'',detail:null};
-let wide=false,viewer,version=0,returnFocus,scrollBeforeSearch=0;
-let crop=localStorage.getItem('vault-cover-layout')==='crop';
+const state={tab:'shelf',gen:0,selected:owned[0]?.id,fan:preference('vault-fan')==='true',search:false,query:'',detail:null};
+let wide=false,viewer,modelCard,version=0,returnFocus,scrollBeforeSearch=0;
+let crop=preference('vault-cover-layout')==='crop';
 const faceSpec=c=>({release:catalog.get(c.release),region:c.region,code:c.code,crop,fan:state.fan,language});
 window.timelineFaceSpec=(release,region)=>faceSpec(makeCard(release,region));
 const norm=s=>s.normalize('NFKC').toLowerCase().trim();
@@ -329,13 +364,25 @@ async function openDetail(c,push=true){
  if((!record || c.wish)&&!currentRelease.custom){
   const sheets=['1FNyvbbU64Pb9lheg28gC_5fMalIYJ0aD763T7M1QqF0','1LEIJUOanvkKq9kv1fSOnD40GdE1Jt5LzSYsg8yAPmb8'];
   const source=catalog.get(c.release).sources?.[dataMarket(c.region)] || 'https://docs.google.com/spreadsheets/d/'+sheets[c.generation-1]+'/edit';
-  el('fields').append(textButton(t('查看发售来源'),()=>VaultLibrary.openSource(source),'back'));
+  el('fields').append(textButton(t('查看发售来源'),()=>platform.native
+   ? nativeAction('links.openSource',{url:source},'无法打开链接。') : VaultLibrary.openSource(source),'back'));
  }
- el('gameAlbum').hidden=!!c.wish;
- if(c.wish)closeAlbum(el('gameAlbum'));else showAlbum(el('gameAlbum'),currentRelease.game,t);
+ const albumAvailable=!c.wish&&(!platform.native||platform.initial.capabilities?.media!==false);
+ el('gameAlbum').hidden=!albumAvailable;
+ if(albumAvailable)showAlbum(el('gameAlbum'),currentRelease.game,t);else closeAlbum(el('gameAlbum'));
  detailActions(c);
+ await showDetailModel(c,v);
+}
+function releaseDetailModel(){
+ if(!platform.native){viewer?.close();return}
+ const previous=viewer;viewer=null;
+ previous?.dispose();
+ el('model').classList.remove('model-ready');
+}
+async function showDetailModel(c,v){
+ modelCard=c;
  const stage=el('model'), poster=el('flat'), spec=faceSpec(c);
- viewer?.close();
+ releaseDetailModel();
  stage.classList.remove('model-ready');
  poster.replaceChildren();
  const selectedFace=shelfCards[shown]?.id===c.id ? faces.get(shown)?.querySelector('vault-face') : null;
@@ -357,14 +404,24 @@ async function openDetail(c,push=true){
  });
  try{
   const [texture]=await Promise.all([face,loadViewer()]);
-  if(version!==v)return;
-  viewer??=new AndroidViewer.Viewer(stage, {animateReset:true});
+  if(version!==v || (platform.native&&document.hidden))return;
+  if(!viewer){
+   viewer=new AndroidViewer.Viewer(stage, {animateReset:true});
+   if(platform.native){
+    const current=viewer;
+    current.renderer.domElement.addEventListener('webglcontextlost',()=>{
+     if(viewer!==current || version!==v)return;
+     releaseDetailModel();el('hint').textContent=t('当前设备显示卡带正面');
+    },{once:true});
+   }
+  }
   await viewer.show(c,texture);
   // The viewer schedules its first draw with requestAnimationFrame. Swap layers in
   // the same paint cycle, after that draw and only for the still-open cartridge.
   requestAnimationFrame(()=>{
    if(version!==v)return;
-   stage.classList.add('model-ready');poster.replaceChildren();
+   if(!viewer)return;
+   stage.classList.add('model-ready');if(!platform.native)poster.replaceChildren();
    el('hint').textContent=t('单指拖动看背面 · 双击回正');
   });
  }catch{
@@ -372,18 +429,26 @@ async function openDetail(c,push=true){
  }
 }
 function closeDetail(){
- closeAlbum(el('gameAlbum'));play('close-card');++version;viewer?.close();state.detail=null;el('app').inert=false;el('detail').hidden=true;
+ closeAlbum(el('gameAlbum'));play('close-card');++version;releaseDetailModel();state.detail=null;el('app').inert=false;el('detail').hidden=true;
  const scroll=el('pages').scrollTop;
  if(!state.search&&state.tab==='shelf')render();
  else if(state.search)showSearchResults();else if(state.tab==='wish')render();
  el('pages').scrollTop=scroll;
  if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});else el('pages').querySelector('[data-card="'+state.selected+'"]')?.focus({preventScroll:true})
 }
+if(platform.native)document.addEventListener('visibilitychange',()=>{
+ if(!state.detail)return;
+ if(document.hidden){++version;releaseDetailModel();return}
+ if(modelCard)showDetailModel(modelCard,++version);
+});
 window.onpopstate=()=>{if(state.detail)closeDetail();else if(state.search){state.search=false;state.query='';render();el('pages').scrollTop=scrollBeforeSearch;el('searchOpen').focus()}};
 el('close').onclick=()=>history.back();
 document.onkeydown=e=>{if(e.key==='Escape'&&closeDetailMenu(true)){e.preventDefault();return}if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&(state.search||state.detail)){e.preventDefault();history.back()}};
 el('searchOpen').onclick=openSearch;
-el('fan').onclick=()=>{state.fan=!state.fan;localStorage.setItem('vault-fan',state.fan);render();el('calendar').contentWindow?.refreshCovers?.()};
+el('fan').onclick=async()=>{
+ const next=!state.fan;
+ if(await savePreference('vault-fan',next)){state.fan=next;render();el('calendar').contentWindow?.refreshCovers?.()}
+};
 for(const [k,g] of Object.entries({shelf:'cards',wish:'heart',timeline:'date'})){
  const b=btn('','<span>'+icon(g)+'</span>'+t(names[k]),()=>{state.tab=k;el('pages').scrollTop=0;render()});
  b.dataset.tab=k;el('nav').append(b)
@@ -397,8 +462,8 @@ function loadViewer(){
 }
 const sounds=new Map();
 function play(name){
- if(localStorage.getItem('vault-sounds')!=='true')return;
- if(!sounds.has(name))sounds.set(name,new Audio(VaultLibrary.soundURL(name)||'sounds/'+name+'.wav'));
+ if(preference('vault-sounds')!=='true')return;
+ if(!sounds.has(name))sounds.set(name,new Audio((platform.native?platform.soundURL(name):VaultLibrary.soundURL(name))||'sounds/'+name+'.wav'));
  const sound=sounds.get(name);sound.currentTime=0;sound.play().catch(()=>{});
 }
 function textButton(label,action,cls=''){
@@ -432,7 +497,7 @@ el('add').onclick=()=>openDirectory(state.search?state.query:'');
 el('customAdd').onclick=()=>enterCustomCard(t,el('gameQuery').value,directoryGen.value,release=>{
   catalog.set(release.id,release);editRecord(makeCard(release.id),state.tab==='wish');
   el('saveForm').addEventListener('close',()=>{if(!games.has(release.game))catalog.delete(release.id)},{once:true});
-});
+},platform.native?()=>platform.request('documents.pickCover'):null);
 el('gameQuery').oninput=findGames;
 function closeDetailMenu(restoreFocus=false){
  if(el('detailMenu').hidden)return false;
@@ -466,9 +531,10 @@ function detailActions(c){
   el('removeTitle').textContent=t(saved.wish?'从心愿单移除？':'从收藏中移除？');
   el('removeName').textContent=c.title;
   el('removeForm').showModal();
-  el('removeYes').onclick=()=>{
-   if(!persist(records.filter(r=>r.id!==c.id)))return;
-   el('removeForm').close();history.back();
+  el('removeYes').onclick=async()=>{
+   const button=el('removeYes');button.disabled=true;
+   try{if(await persist(rows=>rows.filter(r=>r.id!==c.id))){el('removeForm').close();history.back()}}
+   finally{button.disabled=false}
   };
  }));
 }
@@ -526,11 +592,12 @@ function editRecord(c,wish){
  pickEdition(c.region);
  if(existing?.printedCode)el('printed').value=existing.printedCode;
  dlg.showModal();dlg.scrollTop=0;
- dlg.querySelector('form').onsubmit=e=>{
+ dlg.querySelector('form').onsubmit=async e=>{
   e.preventDefault();
   const release=el('edition').value,region=el('market').value;
   const physicalEdition=el('physicalEdition').value.trim();
-  if(wish&&records.some(r=>r.id!==existing?.id&&r.wish&&r.release===release&&(r.region||'')===region&&physicalEditionKey(r.physicalEdition)===physicalEditionKey(physicalEdition))){
+  const duplicateWish=rows=>wish&&rows.some(r=>r.id!==existing?.id&&r.wish&&r.release===release&&(r.region||'')===region&&physicalEditionKey(r.physicalEdition)===physicalEditionKey(physicalEdition));
+  if(duplicateWish(records)){
    el('saveError').textContent=t('这个版本已在心愿单中。');return;
   }
   const entry={...existing,id:existing?.id||crypto.randomUUID().toUpperCase(),release,region,wish,
@@ -546,7 +613,26 @@ function editRecord(c,wish){
    for(const key of ['acquired','source','note'])entry[key]=el(key).value.trim();
    entry.addedAt=readAddedAt();
   }
-  if(!persist(existing?records.map(r=>r.id===existing.id?entry:r):[...records,entry]))return;
+  const submit=dlg.querySelector('button[type=submit]');
+  if(saving)return;
+  if(submit)submit.disabled=true;
+  let saved;
+  try{
+   saved=await persist(rows=>{
+    if(duplicateWish(rows))throw Error('duplicate-wish');
+    if(!existing)return [...rows,entry];
+    if(!rows.some(r=>r.id===existing.id))throw Error('missing-copy');
+    // Reapply only the fields changed in the form if the native revision advanced.
+    const changes=new Set([...Object.keys(existing),...Object.keys(entry)].filter(key=>existing[key]!==entry[key]));
+    return rows.map(row=>{
+     if(row.id!==existing.id)return row;
+     const next={...row};
+     for(const key of changes){if(Object.hasOwn(entry,key))next[key]=entry[key];else delete next[key]}
+     return next;
+    });
+   });
+  }finally{if(submit)submit.disabled=false}
+  if(!saved)return;
   dlg.close();el('directory').close();
   state.selected=entry.id;state.gen=0;
   if(state.detail){openDetail(cardBy(entry.id),false);return}
@@ -590,8 +676,9 @@ function showSort(){
  const rows=Object.entries(sortKeys).map(([key,label])=>{
   const row=document.createElement('div');
   for(const [text,sign] of [[t(label),1],['↑',1],['↓',-1]]){
-   const b=textButton(text,()=>{
-    sort=key;dir=sign;localStorage.setItem('sort-key',key);localStorage.setItem('sort-dir',String(sign));
+   const b=textButton(text,async()=>{
+    if(!await savePreference('sort-key',key) || !await savePreference('sort-dir',sign))return;
+    sort=key;dir=sign;
     syncLibrary();el('ordering').close();render();
    });
    b.classList.toggle('on',key===sort&&(text===t(label)||dir===sign));
@@ -629,9 +716,9 @@ el('options').addEventListener('cancel',event=>{
  if(!el('languagePage').hidden){event.preventDefault();backToPreferences()}
 });
 for(const [code,name] of Object.entries(languages)){
- const option=textButton(name,()=>{
+ const option=textButton(name,async()=>{
   if(code===language){backToPreferences();return}
-  localStorage.setItem('vault-language',code);
+  if(!await savePreference('vault-language',code))return;
   sessionStorage.setItem('reopen-preferences','1');
   location.reload();
  });
@@ -645,30 +732,44 @@ if(sessionStorage.getItem('reopen-preferences')){
  sessionStorage.removeItem('reopen-preferences');
  openPreferences();
 }
-el('sounds').checked=localStorage.getItem('vault-sounds')==='true';
+el('sounds').checked=preference('vault-sounds')==='true';
 el('coverMode').textContent=t(crop?'平铺':'蒙层');
-el('coverLayout').onclick=()=>{
- crop=!crop;localStorage.setItem('vault-cover-layout',crop?'crop':'overlay');el('coverMode').textContent=t(crop?'平铺':'蒙层');
+el('coverLayout').onclick=async()=>{
+ const next=!crop;
+ if(!await savePreference('vault-cover-layout',next?'crop':'overlay'))return;
+ crop=next;el('coverMode').textContent=t(crop?'平铺':'蒙层');
  shelfFan=null;indexCards=null;render();el('calendar').contentWindow?.refreshCovers?.();
 };
 el('customSounds').hidden=!el('sounds').checked;
-el('sounds').onchange=e=>{
- localStorage.setItem('vault-sounds',e.target.checked);el('customSounds').hidden=!e.target.checked;
- if(!e.target.checked)for(const sound of sounds.values())sound.pause();
+el('sounds').onchange=async e=>{
+ const input=e.target,checked=input.checked;input.disabled=true;
+ try{
+  if(!await savePreference('vault-sounds',checked)){input.checked=!checked;return}
+  el('customSounds').hidden=!checked;
+  if(!checked)for(const sound of sounds.values())sound.pause();
+ }finally{input.disabled=false}
 };
-for(const item of el('customSounds').querySelectorAll('[data-sound]'))item.onclick=()=>VaultLibrary.chooseSound(item.dataset.sound);
 window.soundChanged=()=>{for(const sound of sounds.values())sound.pause();sounds.clear()};
-el('resetSound').onclick=()=>{VaultLibrary.resetSounds();soundChanged()};
+async function soundSetting(action){
+ try{await action();window.soundChanged()}
+ catch(error){if(error.code!=='cancelled')notice(t('无法读取所选音效。'))}
+}
+for(const item of el('customSounds').querySelectorAll('[data-sound]'))item.onclick=()=>platform.native
+ ? soundSetting(()=>platform.chooseSound(item.dataset.sound)) : VaultLibrary.chooseSound(item.dataset.sound);
+el('resetSound').onclick=()=>platform.native ? soundSetting(platform.resetSounds) : (VaultLibrary.resetSounds(),window.soundChanged());
 const systemDark=matchMedia('(prefers-color-scheme:dark)');
-let theme=localStorage.getItem('vault-theme')||'system';
+let theme=preference('vault-theme')||'system';
 const themeChoices=document.querySelectorAll('#options [data-theme]');
 function setTheme(){
- const dark=theme==='dark'||(theme==='system'&&(VaultLibrary.systemDark?.()??systemDark.matches));
- VaultLibrary.setAppearance?.(dark);document.documentElement.classList.toggle('dark',dark);el('calendar').contentDocument?.documentElement.classList.toggle('dark',dark);
+ const osDark=platform.native?systemDark.matches:(VaultLibrary.systemDark?.()??systemDark.matches);
+ const dark=theme==='dark'||(theme==='system'&&osDark);
+ if(!platform.native)VaultLibrary.setAppearance?.(dark);
+ document.documentElement.classList.toggle('dark',dark);el('calendar').contentDocument?.documentElement.classList.toggle('dark',dark);
  for(const button of themeChoices)button.setAttribute('aria-pressed',String(button.dataset.theme===theme));
 }
-for(const button of themeChoices)button.onclick=()=>{
- theme=button.dataset.theme;localStorage.setItem('vault-theme',theme);setTheme();
+for(const button of themeChoices)button.onclick=async()=>{
+ const next=button.dataset.theme;
+ if(await savePreference('vault-theme',next)){theme=next;setTheme()}
 };
 window.refreshAppearance=setTheme;
 systemDark.addEventListener('change',setTheme);el('calendar').addEventListener('load',setTheme);setTheme();
@@ -680,13 +781,38 @@ function notice(text,accept){
  if(!el('notice').open)el('notice').showModal();
 }
 window.backupNotice=msg=>notice(t(msg));
-el('exportBtn').onclick=()=>{try{VaultLibrary.exportFile(JSON.stringify(exportBackup(records),null,2))}catch(e){backupNotice(e.message)}};
-el('importBtn').onclick=()=>VaultLibrary.importFile();
+el('exportBtn').onclick=async()=>{
+ try{
+  const text=JSON.stringify(exportBackup(records),null,2);
+  if(platform.native){await platform.request('documents.exportBackup',{text});backupNotice('已导出收藏备份')}
+  else VaultLibrary.exportFile(text);
+ }catch(error){if(error.code!=='cancelled')backupNotice('读写备份失败')}
+};
+el('importBtn').onclick=async()=>{
+ if(!platform.native){VaultLibrary.importFile();return}
+ try{window.receiveBackup(await platform.request('documents.importBackup'))}
+ catch(error){if(error.code!=='cancelled')backupNotice(error.code==='too-large'?'备份文件过大。':'读写备份失败')}
+};
+if(platform.native){
+ const scope=document.createElement('small');scope.className='ios-backup-scope';
+ scope.textContent=t('备份包含收藏、心愿和自定义卡带。相册原件通过设备同步迁移。');
+ el('exportBtn').parentElement.after(scope);
+ document.querySelector('a.project-link')?.addEventListener('click',event=>{
+  event.preventDefault();nativeAction('links.openSource',{url:event.currentTarget.href},'无法打开链接。');
+ });
+}
 window.receiveBackup=text=>{
  try{
-  const merged=mergeBackup(records,importBackup(JSON.parse(text),catalog));
+  const backup=JSON.parse(text);
+  if(platform.native&&Number.isInteger(backup?.version)&&(backup.version<1||backup.version>6)){
+   backupNotice('不支持此收藏备份版本。');return;
+  }
+  const incoming=importBackup(backup,catalog);
+  const merged=mergeBackup(records,incoming);
   if(!merged.added){backupNotice(t('新增记录')+' · 0');return}
-  notice(t('合并导入')+'？ '+t('新增记录')+' · '+merged.added,()=>{if(persist(merged.records))render()});
+  notice(t('合并导入')+'？ '+t('新增记录')+' · '+merged.added,async()=>{
+   if(await persist(rows=>mergeBackup(rows,incoming).records))render();
+  });
  }catch{backupNotice('文件中有无法识别的收藏记录，请检查备份文件。')}
 };
 window.vaultBack=()=>{
@@ -712,12 +838,12 @@ import('./update.js');
 
 import {deviceSync} from './device-sync.js';
 deviceSync({host:el('deviceSync'),t,read:()=>exportBackup(records),titleFor:id=>{const r=catalog.get(id+'.1')||catalog.get(id+'.2');return r?gameTitle(r):id},
- blocked:()=>el('saveForm').open || el('removeForm').open || !!document.querySelector('.album-preview[open]'),
- apply:doc=>{
+ blocked:()=>saving>0 || el('saveForm').open || el('removeForm').open || !!document.querySelector('.album-preview[open]'),
+ apply:async doc=>{
   const next=importBackup(doc,catalog);
-  if(!persist(next))throw Error('storage');
+  if(!await persist(()=>next,{replay:false}))throw Error('storage');
   render();
   if(state.detail){const card=cardBy(state.detail);if(card)openDetail(card,false);else history.back()}
  }});
 
-VaultLibrary.entryReady?.();
+if(platform.native)platform.entryReady().catch(()=>{});else VaultLibrary.entryReady?.();

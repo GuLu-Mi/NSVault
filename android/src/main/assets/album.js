@@ -1,6 +1,7 @@
 import {albumPlayer} from './album-player.js';
 import {albumCall,hasSync} from './sync-bridge.js';
 import {mediaIcon} from './media-icons.js';
+import {platform,preference} from './platform.js';
 // Keep full-size captures out of the collection and out of thumbnail queries.
 let database;
 const sessions = new WeakMap();
@@ -61,11 +62,12 @@ function migrateAlbums(){
 }
 const imports=new Set();
 export async function finishAlbumImports(){
+  if(platform.native){await Promise.allSettled([...imports]);return}
   if(!hasSync())return;
   await migrateAlbums();
   await Promise.all([...imports]);
 }
-if(hasSync())migrateAlbums().catch(()=>{});
+if(!platform.native&&hasSync())migrateAlbums().catch(()=>{});
 async function loadOriginal(item,current=()=>true){
   if(!item.native)return getOriginal(item.id);
   const parts=[];
@@ -112,6 +114,8 @@ export function closeAlbum(host) {
   if(view){view.close();sessions.delete(host)}
 }
 export function dismissAlbumLayer() {
+  const nativeConfirmation = document.querySelector('#gameAlbum .album-confirm[open]');
+  if(nativeConfirmation){nativeConfirmation.close();return true}
   const viewer = document.querySelector('.album-preview[open]');
   if (!viewer) return false;
   const confirmation = viewer.querySelector('.album-confirm[open]');
@@ -133,8 +137,13 @@ export function showAlbum(host,game,t,onPreviewChange = () => {}) {
   copy.append(node('small',t('可多选')));empty.append(mediaIcon('album'),copy);
   add.append(mediaIcon('add'),node('span',t('添加截图或视频')));
   files.type='file';files.multiple=true;files.accept='image/*,video/*';files.hidden=true;
-  for(const b of [add,empty]){b.type='button';b.hidden=true;b.onclick=()=>files.click()}
+  const filesButton=node('button',t('从文件添加'));
+  filesButton.type='button';filesButton.className='album-add';filesButton.hidden=!platform.native;
+  filesButton.onclick=()=>pickNative('files');
+  for(const b of [add,empty]){b.type='button';b.hidden=true;b.onclick=()=>platform.native?pickNative('photos'):files.click()}
+  if(platform.native)add.lastChild.textContent=t('从照片添加');
   grid.className='album-feed';status.setAttribute('role','status');header.append(heading,add);
+  if(platform.native){const controls=node('div');controls.className='ios-album-actions';controls.append(add,filesButton);header.append(controls)}
   host.replaceChildren(header,empty,files,grid,status);
   let active=true, revision=0,lastContent;
   const posts=new Set();
@@ -149,6 +158,35 @@ export function showAlbum(host,game,t,onPreviewChange = () => {}) {
     row.className='album-media-row';frame.className='album-stage';name.className='album-filename';
     name.type='button';name.onclick=()=>open(item).catch(showError);
     row.append(frame,name);
+    if(platform.native){
+      const cover=node('button'),img=node('img'),remove=node('button',t('移除')),share=node('button',t('分享原件'));
+      cover.type=remove.type=share.type='button';cover.className='post-cover';remove.className=share.className='album-filename';
+      cover.setAttribute('aria-label',item.video?t('播放视频')+' · '+item.name:item.name);
+      cover.onclick=name.onclick;
+      img.alt='';img.loading='lazy';
+      const observer=new IntersectionObserver(async entries=>{
+        if(!entries.some(entry=>entry.isIntersecting))return;
+        observer.disconnect();
+        try{
+          const preview=await platform.request('media.thumbnail',{gameID:game,id:item.id});
+          if(active&&row.isConnected&&preview?.thumbnailURL)img.src=preview.thumbnailURL;
+        }catch{/* Native preview and sharing remain available even without a thumbnail. */}
+      },{rootMargin:'160px'});
+      observer.observe(frame);posts.add(()=>observer.disconnect());
+      cover.append(img);
+      if(item.video)cover.append(mediaIcon('play'));
+      remove.setAttribute('aria-label',t('移除')+' · '+item.name);
+      remove.onclick=()=>confirmNativeRemoval(item);
+      share.setAttribute('aria-label',t('分享原件')+' · '+item.name);
+      share.onclick=async()=>{
+        share.disabled=true;
+        try{await platform.request('media.share',{gameID:game,id:item.id})}
+        catch(error){if(error.code!=='cancelled')showError()}
+        finally{share.disabled=false}
+      };
+      frame.append(cover);row.append(share,remove);
+      return row;
+    }
     let version=0,visible=false,disposeFile;
     function release(){
       version++;const video=frame.querySelector('video');
@@ -195,13 +233,20 @@ export function showAlbum(host,game,t,onPreviewChange = () => {}) {
     display();observer.observe(frame);posts.add(()=>{observer.disconnect();release()});return row;
   }
   const showError=()=>{if(active)status.textContent=t('相册读写失败')};
-  let preview,opening=false;
+  let preview,opening=false,confirmation;
   const refresh=()=>{if(active)list().catch(()=>{status.textContent=t('相册读写失败')})};
   document.addEventListener('vault-album-changed',refresh);
-  sessions.set(host,{close(){document.removeEventListener('vault-album-changed',refresh);active=false;clearPosts();preview?.close();host.replaceChildren()}});
+  sessions.set(host,{close(){document.removeEventListener('vault-album-changed',refresh);active=false;clearPosts();preview?.close();confirmation?.close();host.replaceChildren()}});
   async function open(item,position=0,play=false){
     if(preview?.open || opening)return;
     opening=true;
+    if(platform.native){
+      onPreviewChange(true);
+      try{await platform.request('media.preview',{gameID:game,id:item.id})}
+      catch(error){if(error.code!=='cancelled')throw error}
+      finally{opening=false;onPreviewChange(false)}
+      return;
+    }
     for(const video of host.querySelectorAll('video'))video.pause();
     let result;
     try { result=await loadOriginal(item) } finally { opening=false }
@@ -269,25 +314,56 @@ export function showAlbum(host,game,t,onPreviewChange = () => {}) {
   async function list(){
     const seq=++revision;
     let items;
-    if(hasSync()){
+    if(platform.native){
+      const result=await platform.request('media.list',{gameID:game});
+      items=result.map(item=>({...item,date:new Date(item.date).getTime(),video:item.kind==='video'}));
+    }else if(hasSync()){
       await migrateAlbums();
       const reply=await albumCall({Op:'list',Game:await gameKey(game)});
       items=await Promise.all((reply.Items||[]).map(async native=>({native,id:native.Hash,name:native.Name,date:native.Date,video:native.Mime.startsWith('video/'),thumb:await getOriginal('thumb:'+native.Hash)})));
     }else items=await transaction(['items'],'readonly',tx=>tx.objectStore('items').index('game').getAll(game));
     if(!active||seq!==revision)return;
     items.sort((a,b)=>b.date-a.date || (a.id<b.id?-1:a.id>b.id?1:0));
-    const signature=JSON.stringify(items.map(i=>[i.id,i.date,i.name]));
+    const signature=JSON.stringify(items.map(i=>[i.id,i.date,i.name,i.thumbnailURL]));
     if(signature===lastContent)return;lastContent=signature;
     clearPosts();grid.replaceChildren();
     empty.hidden=items.length>0;add.hidden=!items.length;
     const byDay=new Map();
-    const locale=localStorage.getItem('vault-language')||document.documentElement.lang||navigator.language;
+    const locale=preference('vault-language')||document.documentElement.lang||navigator.language;
     const format=new Intl.DateTimeFormat(locale,{year:'numeric',month:'long',day:'numeric'});
     for(const item of items){
-      const day=format.format(new Date(item.date));
+      const day=Number.isFinite(item.date)?format.format(new Date(item.date)):'—';
       if(!byDay.has(day))byDay.set(day,[]);byDay.get(day).push(item);
     }
     for(const [day,entries] of byDay)grid.append(dayPost(day,entries));
+  }
+  async function pickNative(source){
+    if(add.disabled)return;
+    add.disabled=empty.disabled=filesButton.disabled=true;status.textContent=t('正在导入…');
+    const task=platform.request('media.pick',{gameID:game,source});
+    imports.add(task);
+    try{
+      await task;
+      if(active)await list();
+    }catch(error){if(error.code!=='cancelled'){showError();return}}
+    finally{imports.delete(task);add.disabled=empty.disabled=filesButton.disabled=false}
+    if(active)status.textContent='';
+  }
+  function confirmNativeRemoval(item){
+    if(confirmation?.open)return;
+    const dialog=node('dialog'),title=node('h3',t('移除')),detail=node('p',item.name),actions=node('div');
+    const cancel=node('button',t('取消')),remove=node('button',t('移除'));
+    dialog.className='album-confirm';dialog.id='albumRemoveConfirm';actions.className='album-confirm-actions';
+    title.id='album-native-remove-title';dialog.setAttribute('aria-labelledby',title.id);
+    cancel.type=remove.type='button';cancel.onclick=()=>dialog.close();
+    remove.onclick=async()=>{
+      remove.disabled=true;
+      try{await platform.request('media.remove',{gameID:game,id:item.id});dialog.close();if(active)await list()}
+      catch{dialog.close();showError()}
+    };
+    actions.append(cancel,remove);dialog.append(title,detail,actions);host.append(dialog);
+    dialog.onclose=()=>{dialog.remove();confirmation=null};
+    confirmation=dialog;dialog.showModal();cancel.focus();
   }
   async function ingest(items) {
     if(add.disabled||!items.length)return;
@@ -316,7 +392,9 @@ export function showAlbum(host,game,t,onPreviewChange = () => {}) {
     const task=ingest(items);imports.add(task);
     task.catch(showError).finally(()=>imports.delete(task));
   }
-  files.onchange=()=>{const items=Array.from(files.files);files.value='';addFiles(items)};
-  host.ondragover=e=>e.preventDefault();host.ondrop=e=>{e.preventDefault();if(!add.disabled)addFiles(Array.from(e.dataTransfer.files))};
+  if(!platform.native){
+    files.onchange=()=>{const items=Array.from(files.files);files.value='';addFiles(items)};
+    host.ondragover=e=>e.preventDefault();host.ondrop=e=>{e.preventDefault();if(!add.disabled)addFiles(Array.from(e.dataTransfer.files))};
+  }
   list().catch(()=>{status.textContent=t('相册读写失败')});
 }

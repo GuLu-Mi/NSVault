@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -421,10 +422,24 @@ func (e *engine) localMedia(q request) (*mediaMessage, error) {
 		}
 		return reply, err
 	case "importPath":
-		if runtime.GOOS != "darwin" || m.Item == nil {
+		if m.Item == nil {
 			return nil, errMedia
 		}
-		f, err := os.Open(q.Path)
+		path := q.Path
+		if e.mobile != nil {
+			var err error
+			path, err = insideFile(e.mobile.staging, path)
+			if err != nil {
+				return nil, errMedia
+			}
+			info, err := os.Stat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				return nil, errMedia
+			}
+		} else if runtime.GOOS != "darwin" {
+			return nil, errMedia
+		}
+		f, err := os.Open(path)
 		if err != nil {
 			return nil, err
 		}
@@ -451,20 +466,21 @@ func (e *engine) localMedia(q request) (*mediaMessage, error) {
 	}
 	return nil, errMedia
 }
-func (e *engine) exchangeAlbum(p peer, addr string, manual bool) error {
+func (e *engine) exchangeAlbum(ctx context.Context, p peer, addr string, manual bool) error {
 	remote := func(m *mediaMessage) (*mediaMessage, error) {
 		e.Lock()
 		_, paired := e.state.Peers[p.ID]
-		allowed := paired && (manual || e.state.Auto) && time.Since(e.live) < 15*time.Second
+		allowed := paired && (manual || e.state.Auto) && ctx.Err() == nil && e.active(time.Now())
+		port := e.port
 		e.Unlock()
 		if !allowed {
 			return nil, errors.New("inactive")
 		}
-		b, err := json.Marshal(packet{Version: 1, Port: e.port, Media: m})
+		b, err := json.Marshal(packet{Version: 1, Port: port, Media: m})
 		if err != nil {
 			return nil, err
 		}
-		out, _, err := e.send(addr, "/v1/album", p.ID, b)
+		out, _, err := e.sendWithContext(ctx, addr, "/v1/album", p.ID, b)
 		if err != nil {
 			return nil, err
 		}
@@ -476,6 +492,9 @@ func (e *engine) exchangeAlbum(p peer, addr string, manual bool) error {
 	local := func(m *mediaMessage) (*mediaMessage, error) {
 		e.Lock()
 		defer e.Unlock()
+		if ctx.Err() != nil {
+			return nil, errors.New("inactive")
+		}
 		return e.mediaRequest(m, p.Name)
 	}
 	them, err := remote(&mediaMessage{Op: "list"})

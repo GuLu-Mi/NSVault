@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -43,6 +44,7 @@ type disk struct {
 	Observed observed
 }
 type engine struct {
+	mobile            *mobileEngine
 	album             albumStore
 	transfer          progress
 	progressAt        time.Time
@@ -162,8 +164,19 @@ func (e *engine) listen() error {
 	e.port = strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 	e.server = &http.Server{Handler: http.HandlerFunc(e.receive), ReadTimeout: 12 * time.Second, WriteTimeout: 3 * time.Minute, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	conf := &tls.Config{Certificates: []tls.Certificate{e.cert}, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAnyClientCert}
-	go e.server.Serve(tls.NewListener(ln, conf))
-	go e.discover()
+	server := e.server
+	listener := tls.NewListener(ln, conf)
+	if e.mobile == nil {
+		go server.Serve(listener)
+		go e.discover()
+	} else {
+		session := e.mobile.session
+		server.BaseContext = func(net.Listener) context.Context { return session.context }
+		go func() {
+			defer close(session.done)
+			_ = server.Serve(listener)
+		}()
+	}
 	return nil
 }
 
@@ -193,7 +206,7 @@ func (e *engine) receive(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	eligible := func() bool {
 		_, paired := e.state.Peers[id]
-		if now.Sub(e.live) > 15*time.Second || id == e.id {
+		if r.Context().Err() != nil || !e.active(now) || id == e.id {
 			http.Error(w, "inactive", 409)
 			return false
 		}
@@ -356,20 +369,29 @@ func (e *engine) accept(l library, p peer, addr string) error {
 	}
 	return nil
 }
-func (e *engine) send(addr, path, pinID string, b []byte) (packet, string, error) {
-	var reply packet
 
+var errPeerIdentity = errors.New("identity")
+
+func (e *engine) send(addr, path, pinID string, b []byte) (packet, string, error) {
+	return e.sendWithContext(context.Background(), addr, path, pinID, b)
+}
+
+func (e *engine) sendWithContext(ctx context.Context, addr, path, pinID string, b []byte) (packet, string, error) {
+	var reply packet
+	if ctx.Err() != nil {
+		return reply, "", errors.New("paused")
+	}
 	if !endpoint(addr) {
 		return reply, "", errors.New("address")
 	}
 	// The invitation contains a certificate fingerprint. Subsequent connections pin the full certificate.
 	conf := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{e.cert}, InsecureSkipVerify: true, VerifyConnection: func(c tls.ConnectionState) error {
 		if len(c.PeerCertificates) != 1 {
-			return errors.New("identity")
+			return errPeerIdentity
 		}
 		remote := fingerprint(c.PeerCertificates[0].Raw)
 		if len(pinID) < 10 || !strings.HasPrefix(remote, pinID) || remote == e.id {
-			return errors.New("identity")
+			return errPeerIdentity
 		}
 		return nil
 	}}
@@ -386,8 +408,19 @@ func (e *engine) send(addr, path, pinID string, b []byte) (packet, string, error
 		timeout = 3 * time.Minute
 	}
 	client := http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(r *http.Request, v []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Post("https://"+addr+path, "application/json", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+path, bytes.NewReader(b))
 	if err != nil {
+		return reply, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return reply, "", errors.New("paused")
+		}
+		if errors.Is(err, errPeerIdentity) && e.mobile != nil {
+			return reply, "", errPeerIdentity
+		}
 		return reply, "", errors.New("offline")
 	}
 	defer res.Body.Close()
@@ -395,6 +428,12 @@ func (e *engine) send(addr, path, pinID string, b []byte) (packet, string, error
 		return reply, "", errors.New("waiting")
 	}
 	if res.StatusCode != 200 {
+		if e.mobile != nil && path == "/v1/pair" && res.StatusCode == http.StatusForbidden {
+			data, _ := io.ReadAll(io.LimitReader(res.Body, 32))
+			if code := strings.TrimSpace(string(data)); code == "expired" || code == "code" {
+				return reply, "", errors.New(code)
+			}
+		}
 		return reply, "", errors.New("refused")
 	}
 	err = json.NewDecoder(io.LimitReader(res.Body, maxPacket+1)).Decode(&reply)
@@ -405,6 +444,10 @@ func (e *engine) send(addr, path, pinID string, b []byte) (packet, string, error
 }
 func (e *engine) syncAll(manual bool) {
 	e.Lock()
+	if e.mobile != nil && e.mobile.session == nil {
+		e.Unlock()
+		return
+	}
 	if e.busy && manual {
 		e.manualQueued = true
 	}
@@ -413,6 +456,8 @@ func (e *engine) syncAll(manual bool) {
 		return
 	}
 	e.busy = true
+	ctx, done := e.networkWork()
+	defer done()
 	e.lastAttempt = time.Now()
 	peers := make([]peer, 0, len(e.state.Peers))
 	for _, p := range e.state.Peers {
@@ -431,7 +476,7 @@ func (e *engine) syncAll(manual bool) {
 			e.Unlock()
 			continue
 		}
-		if _, ok := e.state.Peers[p.ID]; !ok || (!e.state.Auto && !manual) || time.Since(e.live) > 15*time.Second {
+		if _, ok := e.state.Peers[p.ID]; !ok || (!e.state.Auto && !manual) || ctx.Err() != nil || !e.active(time.Now()) {
 			e.Unlock()
 			continue
 		}
@@ -442,11 +487,11 @@ func (e *engine) syncAll(manual bool) {
 		digest := e.digest()
 		b, _ := json.Marshal(packet{Version: 1, Digest: digest, Port: e.port, Manual: manual})
 		e.Unlock()
-		reply, _, err := e.send(addr, "/v1/check", p.ID, b)
+		reply, _, err := e.sendWithContext(ctx, addr, "/v1/check", p.ID, b)
 		e.Lock()
 		allowed := func() bool {
 			_, paired := e.state.Peers[p.ID]
-			return paired && (e.state.Auto || manual) && time.Since(e.live) < 15*time.Second
+			return paired && (e.state.Auto || manual) && ctx.Err() == nil && e.active(time.Now())
 		}
 		albumVersion := reply.AlbumVersion
 		albumMatches := reply.AlbumDigest == e.album.digest()
@@ -456,7 +501,7 @@ func (e *engine) syncAll(manual bool) {
 			} else {
 				b, _ = json.Marshal(packet{Version: 1, Index: e.state.Library.index(), Records: e.state.Library.delta(reply.Index), Port: e.port, Manual: manual})
 				e.Unlock()
-				reply, _, err = e.send(addr, "/v1/sync", p.ID, b)
+				reply, _, err = e.sendWithContext(ctx, addr, "/v1/sync", p.ID, b)
 				e.Lock()
 				if err == nil && allowed() {
 					err = e.accept(reply.Records, p, addr)
@@ -465,7 +510,7 @@ func (e *engine) syncAll(manual bool) {
 		}
 		e.Unlock()
 		if err == nil && albumVersion == 1 && !albumMatches {
-			err = e.exchangeAlbum(p, addr, manual)
+			err = e.exchangeAlbum(ctx, p, addr, manual)
 		}
 		if err == nil && albumVersion != 1 {
 			err = errors.New("old-peer")
@@ -567,9 +612,26 @@ type response struct {
 }
 
 func (e *engine) run(q request) (out response, err error) {
+	if e.mobile != nil && (q.Op == "wake" || q.Op == "sleep") {
+		if err = e.setForeground(q.Op == "wake", false); err != nil {
+			return
+		}
+		q.Op = "status"
+	}
 	e.Lock()
 	defer e.Unlock()
 	now := time.Now()
+	if e.mobile != nil {
+		if e.mobile.closed {
+			return out, errors.New("closed")
+		}
+		switch q.Op {
+		case "invite", "pair", "manual", "updateAddress", "nearby":
+			if e.mobile.session == nil {
+				return out, errors.New("foreground-required")
+			}
+		}
+	}
 	e.live = now
 	switch q.Op {
 	case "album":
@@ -627,10 +689,17 @@ func (e *engine) run(q request) (out response, err error) {
 			}
 		}
 	case "invite", "pair", "manual", "status", "nearby":
+	case "updateAddress":
+		if e.mobile == nil {
+			return out, errors.New("invalid")
+		}
+		if err := e.updateAddress(q); err != nil {
+			return out, err
+		}
 	default:
 		return out, errors.New("invalid")
 	}
-	if len(e.state.Peers) > 0 || q.Op == "invite" || q.Op == "pair" || q.Op == "nearby" {
+	if e.mobile == nil && (len(e.state.Peers) > 0 || q.Op == "invite" || q.Op == "pair" || q.Op == "nearby") {
 		if err = e.listen(); err != nil {
 			return
 		}
@@ -679,11 +748,16 @@ func (e *engine) run(q request) (out response, err error) {
 			addr = net.JoinHostPort(addr, "47381")
 		}
 		data, _ := json.Marshal(packet{Version: 1, Pin: code[10:], Name: e.name, Port: e.port})
+		ctx, done := e.networkWork()
+		defer done()
 		e.Unlock()
-		reply, id, fail := e.send(addr, "/v1/pair", code[:10], data)
+		reply, id, fail := e.sendWithContext(ctx, addr, "/v1/pair", code[:10], data)
 		e.Lock()
 		if fail != nil {
 			return out, fail
+		}
+		if ctx.Err() != nil {
+			return out, errors.New("paused")
 		}
 		e.state.Peers[id] = peer{id, shortName(reply.Name), addr, 0}
 		if err = e.save(); err != nil {
@@ -694,7 +768,7 @@ func (e *engine) run(q request) (out response, err error) {
 		e.status = ""
 		go e.syncAll(true)
 	case "view", "status":
-		if e.state.Auto && len(e.state.Peers) > 0 {
+		if e.active(now) && e.state.Auto && len(e.state.Peers) > 0 {
 			go e.syncAll(false)
 		}
 	}
@@ -732,6 +806,18 @@ func (e *engine) run(q request) (out response, err error) {
 	}
 	return
 }
+
+func (e *engine) requestResponse(q request, err error) response {
+	var out response
+	if err == nil {
+		out, err = e.run(q)
+	}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	return out
+}
+
 func main() {
 	if len(os.Args) != 3 {
 		return
@@ -746,15 +832,8 @@ func main() {
 	enc := json.NewEncoder(os.Stdout)
 	for scanner.Scan() {
 		var q request
-		var out response
 		err := json.Unmarshal(scanner.Bytes(), &q)
-		if err == nil {
-			out, err = e.run(q)
-		}
-		if err != nil {
-			out.Error = err.Error()
-		}
-		if enc.Encode(out) != nil {
+		if enc.Encode(e.requestResponse(q, err)) != nil {
 			return
 		}
 	}

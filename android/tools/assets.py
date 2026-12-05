@@ -1,4 +1,5 @@
-"""Package shared card art, models, and the catalog for offline Android use."""
+"""Package the shared offline catalog and mobile artwork."""
+import argparse
 import sys
 import json
 import re
@@ -10,9 +11,17 @@ from pathlib import Path
 from PIL import Image
 
 root = Path(__file__).resolve().parents[2]
-desktop = '--windows' in sys.argv
-out = root / ('windows/public/library' if desktop else 'android/build/generated/vaultAssets')
-media = root if (root/'assets/catalog-shell1.webp').exists() else root/'.build/covers'
+parser = argparse.ArgumentParser(description=__doc__)
+platform = parser.add_mutually_exclusive_group()
+platform.add_argument('--windows', action='store_true')
+platform.add_argument('--ios', action='store_true')
+parser.add_argument('--out', type=Path)
+args = parser.parse_args()
+if args.ios != (args.out is not None):
+    parser.error('--ios and --out must be used together')
+desktop = args.windows
+out = args.out.resolve() if args.ios else root / ('windows/public/library' if desktop else 'android/build/generated/vaultAssets')
+media = root if not args.ios and (root/'assets/catalog-shell1.webp').exists() else root/'.build/covers'
 out.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(root/'sync/vendor/github.com/skip2/go-qrcode/LICENSE',out/'QR-LICENSE.txt')
 win = root / 'windows'
@@ -25,16 +34,18 @@ if not desktop:
         globalName:'AndroidViewer', outfile:process.argv[1]
     })""", str(out / 'viewer.js')], cwd=win, check=True)
 def read(path):
-    return json.loads((root / path).read_text())
+    return json.loads((root / path).read_text(encoding='utf-8'))
 def write(name, data):
-    (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')))
+    (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 if not desktop:
     shutil.copytree(root / 'assets/sounds', out / 'sounds', dirs_exist_ok=True)
+if args.ios:
+    shutil.copyfile(win/'node_modules/three/LICENSE',out/'THREE-LICENSE.txt')
 translations = {}
 for path in (root / 'macOS').glob('*.lproj/Localizable.strings'):
     translations[path.parent.stem] = dict(
         (json.loads(key), json.loads(value))
-        for key, value in re.findall(r'^("(?:\\.|[^"\\])*") = ("(?:\\.|[^"\\])*");', path.read_text(), re.MULTILINE)
+        for key, value in re.findall(r'^("(?:\\.|[^"\\])*") = ("(?:\\.|[^"\\])*");', path.read_text(encoding='utf-8'), re.MULTILINE)
     )
 write('locales.json', translations)
 games = {g['id']: g for g in read('catalog/games.json')}

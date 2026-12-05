@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -81,7 +82,7 @@ func TestAlbumPairedManualRoundTrip(t *testing.T) {
 		t.Fatal("restart", err)
 	}
 	req(t, c, request{Op: "sleep"})
-	if err := a.exchangeAlbum(peer{ID: c.id}, "127.0.0.1:"+c.port, true); err == nil {
+	if err := a.exchangeAlbum(context.Background(), peer{ID: c.id}, "127.0.0.1:"+c.port, true); err == nil {
 		t.Fatal("asleep peer served content")
 	}
 }
