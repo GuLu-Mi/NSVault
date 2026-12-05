@@ -155,7 +155,7 @@ final class VaultWebViewController: UIViewController, WKNavigationDelegate {
         guard let entry, let url = action.request.url else { decisionHandler(.cancel); return }
         let sameOrigin = url.scheme == entry.scheme && url.host == entry.host && url.port == entry.port
         if webView === self.webView && sameOrigin {
-            if action.targetFrame?.isMainFrame == true && url == entry {
+            if action.targetFrame?.isMainFrame == true && VaultBridge.isEntry(url, entry: entry) {
                 decisionHandler(.allow)
                 return
             }

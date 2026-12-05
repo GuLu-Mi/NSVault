@@ -23,6 +23,14 @@ final class EntryLinkTests: XCTestCase {
             XCTAssertNil(EntryLink(URL(string: text)!))
         }
     }
+
+    func testBridgeEntryAllowsFragmentNavigationButKeepsExactOriginAndPath() {
+        let entry = URL(string: "http://127.0.0.1:48000/session/index.html")!
+        XCTAssertTrue(VaultBridge.isEntry(URL(string: entry.absoluteString + "#search"), entry: entry))
+        XCTAssertFalse(VaultBridge.isEntry(URL(string: entry.absoluteString + "?extra=1#search"), entry: entry))
+        XCTAssertFalse(VaultBridge.isEntry(URL(string: "http://127.0.0.1:48001/session/index.html"), entry: entry))
+        XCTAssertFalse(VaultBridge.isEntry(URL(string: "http://127.0.0.1:48000/session/calendar.html"), entry: entry))
+    }
 }
 
 final class ReleaseCheckerTests: XCTestCase {

@@ -24,6 +24,7 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let probe: Bool
     private var foreground = true
     private var wantsSync = false
+    private var mayResumeAutoSync = true
     private var writing = false
     private var acknowledging = false
     private var transition: Task<Void, Never>?
@@ -44,7 +45,7 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard let controller, let webView = controller.webView,
               message.webView === webView, message.frameInfo.isMainFrame,
-              message.frameInfo.request.url == entry,
+              Self.isEntry(message.frameInfo.request.url, entry: entry),
               message.frameInfo.securityOrigin.protocol == entry.scheme,
               message.frameInfo.securityOrigin.host == entry.host,
               message.frameInfo.securityOrigin.port == entry.port,
@@ -88,7 +89,10 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
             if !active {
                 await sync.suspend()
             } else if let self, self.wantsSync, self.foreground, self.syncEpoch == epoch {
-                _ = try? await sync.call(["Op": "wake"])
+                do { _ = try await self.startSync(sync, epoch: epoch) }
+                catch {
+                    if self.syncEpoch == epoch { self.wantsSync = false }
+                }
             }
         }
     }
@@ -201,7 +205,13 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
         var go: [String: Any] = ["Op": op]
         switch op {
         case "status":
-            break
+            let status = try await sync.call(go)
+            if foreground, epoch == syncEpoch, !wantsSync, mayResumeAutoSync,
+               status["auto"] as? Bool == true,
+               let peers = status["peers"] as? [[String: Any]], !peers.isEmpty {
+                return try await startSync(sync, epoch: epoch)
+            }
+            return status
         case "wake", "invite", "pair", "manual", "auto", "updateAddress":
             guard foreground, epoch == syncEpoch else { throw VaultError("offline") }
             if op == "pair" || op == "updateAddress" {
@@ -226,14 +236,13 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
                 go["Enabled"] = enabled
             }
             if op == "updateAddress" { go["ID"] = try Self.peerID(payload) }
-            if op != "wake", !wantsSync {
-                wantsSync = true
-                _ = try await sync.call(["Op": "wake"])
-                guard foreground, epoch == syncEpoch else { throw VaultError("offline") }
+            if op == "wake" || !wantsSync {
+                let result = try await startSync(sync, epoch: epoch)
+                if op == "wake" { return result }
             }
-            wantsSync = true
         case "sleep":
             wantsSync = false
+            mayResumeAutoSync = false
             await sync.suspend()
             return [:]
         case "forget":
@@ -260,8 +269,25 @@ final class VaultBridge: NSObject, WKScriptMessageHandlerWithReply {
         return try await sync.call(go)
     }
 
+    private func startSync(_ sync: SyncCoordinator, epoch: Int) async throws -> [String: Any] {
+        let state = try await sync.call(["Op": "wake"])
+        guard foreground, syncEpoch == epoch else {
+            if !foreground { await sync.suspend() }
+            throw VaultError("offline")
+        }
+        wantsSync = true
+        mayResumeAutoSync = true
+        return state
+    }
+
     static func externalURL(_ url: URL) -> Bool {
         url.scheme == "https" && url.host != nil && url.user == nil && url.password == nil
+    }
+
+    nonisolated static func isEntry(_ url: URL?, entry: URL) -> Bool {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        parts.fragment = nil
+        return parts.url == entry
     }
 
     private static func text(_ payload: [String: Any], _ key: String, limit: Int) throws -> String {

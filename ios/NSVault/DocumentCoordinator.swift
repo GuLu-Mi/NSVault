@@ -217,7 +217,12 @@ final class DocumentCoordinator: NSObject, UIDocumentPickerDelegate, UIAdaptiveP
         let ext = URL(fileURLWithPath: name).pathExtension
         var file = folder.appendingPathComponent(UUID().uuidString)
         if !ext.isEmpty { file.appendPathExtension(ext) }
-        try FileManager.default.copyItem(at: url, to: file)
+        do {
+            try FileManager.default.copyItem(at: url, to: file)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw VaultError("copy-failed")
+        }
         return PickedDocument(file: file, name: name, type: type, date: date)
     }
 

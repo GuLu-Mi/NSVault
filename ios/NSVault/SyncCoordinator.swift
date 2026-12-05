@@ -53,7 +53,7 @@ struct EntryLink {
     }
 }
 
-final class SyncCoordinator {
+final class SyncCoordinator: Sendable {
     private let queue = DispatchQueue(label: "app.nsvault.go", qos: .userInitiated)
     let root: URL
     private let handle: UInt64

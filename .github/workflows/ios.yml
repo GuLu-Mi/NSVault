@@ -225,7 +225,7 @@ jobs:
 
       - name: Encrypt the IPA for a private handoff
         id: handoff
-        if: ${{ github.event_name == 'push' && !github.event.repository.private && vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS != 'true' && hashFiles('.github/ios-handoff-recipient.crt') != '' }}
+        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !github.event.repository.private && vars.NSVAULT_ALLOW_PUBLIC_IOS_ARTIFACTS != 'true' && hashFiles('.github/ios-handoff-recipient.crt') != '' }}
         env:
           IPA_NAME: ${{ steps.ipa.outputs.name }}
         run: |

@@ -73,6 +73,7 @@ async function run() {
       assert(exportBackup([]).version === 3, 'Could not run shared library module');
     });
     await check('Native Go ping', async () => {
+      history.replaceState(null, '', '#probe');
       const result = await request('probe.ping');
       assert(result === 'pong' || result?.pong === true || result?.message === 'pong', 'Go did not return pong');
     });
