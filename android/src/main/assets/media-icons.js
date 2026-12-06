@@ -15,6 +15,8 @@ const paths = {
   pause: '<path d="M8 5v14m8-14v14" stroke-width="3.5"/>',
   silent: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 7h14M5 17h14"/>',
+  waveform: '<path d="M4 10v4m4-8v12m4-16v20m4-16v12m4-8v4"/>',
   expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/>',
   play: '<path fill="currentColor" stroke="none" d="M7 4v16l14-8z"/>'
 };

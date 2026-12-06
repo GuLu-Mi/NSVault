@@ -60,6 +60,7 @@ def exercise(page, url):
       rows.push({id:'59A53F8C-E790-41D6-80AF-F08C48554CB8',release:'tears.2',region:'JPN',wish:true});
       localStorage.setItem('vault-library-v1',JSON.stringify(rows))
     }""")
+    page.reload()
     page.locator('#wishTab').click()
     wish=page.locator('.wish-preview vault-face')
     wish.locator('canvas').wait_for()

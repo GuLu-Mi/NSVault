@@ -2,88 +2,240 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum VaultAppearance: String, CaseIterable {
-  case light, dark
-  var scheme: ColorScheme { self == .dark ? .dark : .light }
+  case system, light, dark
+  var scheme: ColorScheme? {
+    switch self {
+    case .system: return nil
+    case .light: return .light
+    case .dark: return .dark
+    }
+  }
+  var title: String {
+    switch self {
+    case .system: return "跟随系统"
+    case .light: return "浅色"
+    case .dark: return "深色"
+    }
+  }
 }
 
 struct PageSettings: View {
   let deviceSync: DeviceSync
-  @AppStorage("parodyCovers") private var fanCovers = false
+  let size: CGSize
+  let exportBackup: () -> Void
+  let importBackup: () -> Void
+  let close: () -> Void
   @AppStorage("coverLayout") private var layout: CoverLayout = .overlay
   @AppStorage("gameTitleLanguage") private var language: GameTitleLanguage = .simplified
   @AppStorage("vaultAppearance") private var appearance: VaultAppearance = .dark
   @AppStorage(ShelfSounds.setting) private var soundEnabled = false
   @State private var soundFileError = false
-  private static let example = CopyRecord(game: Game.byID["g-cde72228ae875398"]?.id ?? "odyssey", gen: 1, cents: 0)
+  @State private var diagnosticsExportError = false
+  private enum Page {
+    case home, language, sounds
+
+    var title: String {
+      switch self {
+      case .home: return "设置"
+      case .language: return "语言"
+      case .sounds: return "自选音效"
+      }
+    }
+  }
+
+  @State private var page = Page.home
+  @State private var soundFiles: [ShelfSounds.Cue: String] = [:]
 
   var body: some View {
-    ScrollView(.vertical, showsIndicators: false) {
-      VStack(alignment: .leading, spacing: 20) {
-        SettingsSection(title: language.text("外观")) { appearanceRows }
-        SettingsSection(title: language.text("通用")) { generalRows }
-        DeviceSyncSettings(sync: deviceSync, language: language)
-        VersionSettings(language: language)
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        if page != .home {
+          Button { page = .home } label: {
+            Image(systemName: "chevron.backward").frame(width: 28, height: 36)
+          }.buttonStyle(.plain).accessibilityLabel(language.text("返回"))
+        }
+        Text(language.text(page.title)).font(.title2.bold())
+        Spacer()
+        Button { close() } label: {
+          Image(systemName: "xmark").foregroundStyle(.secondary)
+            .frame(width: 36, height: 36).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(language.text("关闭"))
+          .keyboardShortcut(.cancelAction)
+      }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 5)
+
+      switch page {
+      case .language:
+        scroller { languages }
+      case .sounds:
+        scroller { customSounds }
+      case .home:
+        scroller {
+          VStack(alignment: .leading, spacing: 18) {
+            appearanceRows
+            SettingsSection(title: language.text("偏好设置")) { preferences }
+            DeviceSyncSettings(sync: deviceSync, language: language)
+            SettingsSection(title: language.text("收藏备份")) {
+              actionRow("导出收藏备份…", symbol: "square.and.arrow.up", action: exportBackup)
+              Divider()
+              actionRow("导入收藏备份…", symbol: "square.and.arrow.down", action: importBackup)
+            }
+            SettingsSection(title: language.text("诊断日志")) {
+              actionRow("导出诊断日志…", symbol: "doc.text.magnifyingglass", action: exportDiagnostics)
+            }
+            VersionSettings(language: language)
+          }
+        }
       }
-      .frame(maxWidth: 600).padding(20).frame(maxWidth: .infinity)
     }
+    .frame(width: size.width, height: size.height)
     .background(Color(nsColor: .windowBackgroundColor))
     .preferredColorScheme(appearance.scheme)
     .environment(\.locale, Locale(identifier: language.rawValue))
     .alert(language.text("无法读取这个音频文件"), isPresented: $soundFileError) {
       Button(language.text("关闭")) {}
     }
+    .alert(language.text("无法导出诊断日志"), isPresented: $diagnosticsExportError) {
+      Button(language.text("关闭")) {}
+    }
   }
 
-  @ViewBuilder private var appearanceRows: some View {
-    HStack {
-      Label(language.text("外观模式"), systemImage: "circle.lefthalf.filled")
-      Spacer()
-      SlidingChoice(label: language.text("外观模式"), first: language.text("浅色"), second: language.text("深色"),
-                    firstIcon: "sun.max", secondIcon: "moon",
-                    secondSelected: Binding(get: { appearance == .dark }, set: { appearance = $0 ? .dark : .light }))
-    }.padding(16)
-    Divider().padding(.horizontal, 16)
-    HStack(spacing: 14) {
-      SettingsCoverPreview(artwork: Self.example.artwork(parody: fanCovers, layout: layout, language: language))
-        .frame(width: 42, height: 62).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 5) {
-        Text(language.text("封面显示"))
-        Text(language.text(layout == .fullBleed ? "等比放大，裁去边缘。" : "保留全图，模糊填边。"))
-          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+  @ViewBuilder private func scroller<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    let pane = ScrollView(.vertical, showsIndicators: false) {
+      content().padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 22)
+    }
+    if #available(macOS 15.0, *) {
+      pane.scrollBounceBehavior(.basedOnSize)
+        .onScrollPhaseChange { _, phase in deviceSync.settingsScrolling = phase == .interacting || phase == .decelerating }
+        .onDisappear { deviceSync.settingsScrolling = false }
+    } else if #available(macOS 13.3, *) {
+      pane.scrollBounceBehavior(.basedOnSize)
+    } else { pane }
+  }
+
+  private var appearanceRows: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(language.text("外观")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+      HStack(spacing: 8) {
+        ForEach(VaultAppearance.allCases, id: \.self) { option in
+          Button { appearance = option } label: {
+            VStack(spacing: 8) {
+              ThemeSample(option: option)
+              Text(language.text(option.title)).font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .padding(8)
+            .background(appearance == option ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
+              appearance == option ? Color.accentColor : Color.secondary.opacity(0.24),
+              lineWidth: appearance == option ? 1.5 : 1))
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(appearance == option ? Color.accentColor : .primary)
+          .accessibilityAddTraits(appearance == option ? .isSelected : [])
+        }
       }
-      Spacer(minLength: 6)
-      SlidingChoice(label: language.text("封面显示"), first: language.text("平铺"), second: language.text("蒙层"),
-                    secondSelected: Binding(get: { layout == .overlay }, set: { layout = $0 ? .overlay : .fullBleed }))
-    }.padding(16)
+    }
   }
 
-  @ViewBuilder private var generalRows: some View {
+  @ViewBuilder private var preferences: some View {
+    HStack(spacing: 12) {
+      Label(language.text("封面显示"), systemImage: "rectangle.on.rectangle")
+      Spacer(minLength: 8)
+      Picker(language.text("封面显示"), selection: $layout) {
+        Text(language.text("平铺")).tag(CoverLayout.fullBleed)
+        Text(language.text("蒙层")).tag(CoverLayout.overlay)
+      }.labelsHidden().pickerStyle(.segmented).fixedSize()
+    }.frame(minHeight: 44).padding(.horizontal, 14)
+    Divider()
+    Button { page = .language } label: { row("语言", symbol: "globe", value: language.label) }
+      .buttonStyle(.plain).padding(.horizontal, 14)
+    Divider()
     HStack {
       Label(language.text("操作音效"), systemImage: "speaker.wave.2")
       Spacer()
-      if soundEnabled {
-        Menu(language.text("自选音效")) {
-          ForEach(ShelfSounds.Cue.allCases, id: \.self) { cue in
-            Button(language.text(cue.selectionLabel)) { chooseSound(cue) }
-          }
-          Divider()
-          Button(language.text("恢复内置音效")) { ShelfSounds.shared.restoreBuiltIns() }
-        }.fixedSize()
-      }
-      Toggle(language.text("操作音效"), isOn: $soundEnabled)
-        .labelsHidden().toggleStyle(.switch)
+      Toggle(language.text("操作音效"), isOn: $soundEnabled).labelsHidden().toggleStyle(.switch)
         .onChange(of: soundEnabled) { enabled in
           if enabled { ShelfSounds.shared.prepare() } else { ShelfSounds.shared.stop() }
         }
-    }.padding(16)
-    Divider().padding(.horizontal, 16)
+    }.frame(minHeight: 44).padding(.horizontal, 14)
+    if soundEnabled {
+      Divider()
+      Button {
+        updateSoundFiles()
+        page = .sounds
+      } label: {
+        row("自选音效", symbol: "waveform")
+      }.buttonStyle(.plain).padding(.horizontal, 14)
+    }
+  }
+
+  private var customSounds: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      VStack(spacing: 0) {
+        ForEach(ShelfSounds.Cue.allCases, id: \.self) { cue in
+          if cue != .browse { Divider().padding(.horizontal, 14) }
+          HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(language.text(cue.title)).font(.callout.weight(.medium))
+              Text(verbatim: soundFiles[cue] ?? language.text("内置音效"))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Button { ShelfSounds.shared.play(cue) } label: {
+              Image(systemName: "play.fill").frame(width: 22)
+            }.help(language.text("试听")).accessibilityLabel(language.text("试听") + " · " + language.text(cue.title))
+            Button(language.text("选择文件…")) { chooseSound(cue) }
+              .accessibilityLabel(language.text("选择文件…") + " · " + language.text(cue.title))
+          }.buttonStyle(.bordered).controlSize(.small)
+            .frame(minHeight: 58).padding(.horizontal, 14)
+        }
+      }.background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.1)).allowsHitTesting(false))
+      Button(language.text("恢复内置音效")) {
+        ShelfSounds.shared.restoreBuiltIns()
+        updateSoundFiles()
+      }.disabled(soundFiles.isEmpty)
+    }
+  }
+
+  private func updateSoundFiles() {
+    soundFiles = [:]
+    for cue in ShelfSounds.Cue.allCases {
+      soundFiles[cue] = ShelfSounds.shared.customFilename(for: cue)
+    }
+  }
+
+  private var languages: some View {
+    SettingsSection(title: language.text("应用语言")) {
+      ForEach(GameTitleLanguage.allCases, id: \.self) { option in
+        if option != GameTitleLanguage.allCases.first { Divider() }
+        Button {
+          language = option
+          page = .home
+        } label: {
+          HStack {
+            Text(verbatim: option.label)
+            Spacer()
+            if option == language { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+          }.frame(minHeight: 44).padding(.horizontal, 14).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(option == language ? .isSelected : [])
+      }
+    }
+  }
+
+  private func row(_ name: String, symbol: String, value: String? = nil) -> some View {
     HStack {
-      Label(language.text("应用语言"), systemImage: "globe")
+      Label(language.text(name), systemImage: symbol)
       Spacer()
-      Picker(language.text("应用语言"), selection: $language) {
-        ForEach(GameTitleLanguage.allCases, id: \.self) { Text(verbatim: $0.label).tag($0) }
-      }.labelsHidden().frame(width: 148)
-    }.padding(16)
+      if let value { Text(verbatim: value).foregroundStyle(.secondary) }
+      Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+    }.frame(minHeight: 44).contentShape(Rectangle())
+  }
+
+  private func actionRow(_ name: String, symbol: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) { row(name, symbol: symbol) }.buttonStyle(.plain).padding(.horizontal, 14)
   }
 
   private func chooseSound(_ cue: ShelfSounds.Cue) {
@@ -92,26 +244,34 @@ struct PageSettings: View {
     panel.allowedContentTypes = [.audio]
     panel.allowsMultipleSelection = false
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    do { try ShelfSounds.shared.useFile(url, for: cue) }
+    do { try ShelfSounds.shared.useFile(url, for: cue); updateSoundFiles() }
     catch { soundFileError = true }
+  }
+  private func exportDiagnostics() {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = "NSVault-diagnostics.json"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do { try VaultDiagnostics.data().write(to: url, options: .atomic) }
+    catch { diagnosticsExportError = true }
   }
 }
 
-private struct SettingsCoverPreview: View {
-  let artwork: CardArtwork
-  @State private var image: NSImage?
-  @State private var job: Operation?
+private struct ThemeSample: View {
+  let option: VaultAppearance
 
   var body: some View {
-    ZStack {
-      if let image { Image(nsImage: image).resizable().interpolation(.high).scaledToFit() }
-    }
-    .onAppear { job = ShelfImages.loadThumbnail(artwork) { image = $0 } }
-    .onChange(of: artwork) { next in
-      job?.cancel()
-      job = ShelfImages.loadThumbnail(next) { image = $0 }
-    }
-    .onDisappear { job?.cancel() }
+    HStack(spacing: 0) {
+      (option == .dark ? Color(white: 0.21) : Color(white: 0.94))
+      (option == .light ? Color(white: 0.94) : Color(white: 0.21))
+    }.overlay(alignment: .leading) {
+      VStack(alignment: .leading, spacing: 4) {
+        Capsule().fill(Color(white: 0.57)).frame(width: 22, height: 2)
+        Capsule().fill(Color(white: 0.66)).frame(width: 30, height: 2)
+      }.padding(.leading, 7)
+    }.frame(width: 54, height: 25).clipShape(RoundedRectangle(cornerRadius: 5))
+      .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.32)))
+      .accessibilityHidden(true)
   }
 }
 
@@ -121,7 +281,7 @@ struct SettingsSection<Content: View>: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(title).font(.headline)
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
       VStack(spacing: 0) { content }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 10))
@@ -166,50 +326,5 @@ private struct VersionSettings: View {
         }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
       }.buttonStyle(.plain)
     }
-  }
-}
-
-private struct SlidingChoice: View {
-  let label: String, first: String, second: String
-  var firstIcon: String? = nil, secondIcon: String? = nil
-  @Binding var secondSelected: Bool
-  @GestureState private var drag: CGFloat?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private let width: CGFloat = 83
-
-  var body: some View {
-    ZStack(alignment: .leading) {
-      Capsule().fill(.primary.opacity(0.075))
-      Capsule().fill(Color.accentColor)
-        .frame(width: width - 4, height: 26)
-        .offset(x: 2 + min(width, max(0, drag.map { $0 - width / 2 } ?? (secondSelected ? width : 0))))
-      HStack(spacing: 0) {
-        segment(first, icon: firstIcon, selected: !secondSelected)
-        segment(second, icon: secondIcon, selected: secondSelected)
-      }
-    }
-    .frame(width: width * 2, height: 30).contentShape(Capsule())
-    .gesture(DragGesture(minimumDistance: 0)
-      .updating($drag) { value, state, _ in state = value.location.x }
-      .onEnded { value in secondSelected = value.location.x >= width })
-    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: secondSelected)
-    .focusable()
-    .onMoveCommand {
-      if $0 == .left { secondSelected = false }
-      if $0 == .right { secondSelected = true }
-    }
-    .accessibilityRepresentation {
-      Picker(label, selection: $secondSelected) {
-        Text(first).tag(false)
-        Text(second).tag(true)
-      }.pickerStyle(.segmented)
-    }
-  }
-
-  private func segment(_ title: String, icon: String?, selected: Bool) -> some View {
-    HStack(spacing: 4) {
-      if let icon { Image(systemName: icon).font(.caption) }
-      Text(title).font(.callout.weight(selected ? .semibold : .regular))
-    }.foregroundStyle(selected ? Color.white : Color.primary).frame(width: width)
   }
 }

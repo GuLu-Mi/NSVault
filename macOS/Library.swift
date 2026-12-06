@@ -106,6 +106,8 @@ struct CopyRecord: Codable, Identifiable, Equatable, CollectionRecord {
   var printedCode: String?
   var physicalEdition: String?
   var addedAt: Date?
+  var createdAt: Date?
+  var wear: Int?
   var acquired = ""
   var source = ""
   var note = ""
@@ -169,6 +171,10 @@ extension CopyRecord {
     printedCode = try values.decodeIfPresent(String.self, forKey: .printedCode)
     physicalEdition = PhysicalEdition.trimmed(try values.decodeIfPresent(String.self, forKey: .physicalEdition))
     addedAt = try values.decodeIfPresent(Date.self, forKey: .addedAt)
+    createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt)
+    if let value = try? values.decode(Int.self, forKey: .wear), (0...100).contains(value) {
+      wear = value
+    }
     acquired = try values.decode(String.self, forKey: .acquired)
     source = try values.decode(String.self, forKey: .source)
     note = try values.decode(String.self, forKey: .note)
@@ -266,19 +272,23 @@ final class Library: ObservableObject {
       .appendingPathComponent("NSVault/collection.json")
   ) {
     self.file = file
+    VaultDiagnostics.record(.startup, .ok)
     if FileManager.default.fileExists(atPath: file.path) {
       do {
         let saved = try Self.document(file)
         rows = saved.rows
         wishes = saved.wishes
         selected = rows.firstIndex(where: { $0.id == saved.selectedID }) ?? 0
+        VaultDiagnostics.record(.libraryRead, .ok, count: rows.count + wishes.count)
       } catch {
+        VaultDiagnostics.record(.libraryRead, .failed)
         readFailed = true
         message = GameTitleLanguage.current.text("读取收藏失败。%@", error.localizedDescription)
       }
     } else {
       rows = Self.samples
       selected = 3
+      VaultDiagnostics.record(.libraryRead, .ok, count: rows.count)
     }
   }
   static func read(_ url: URL) throws -> [CopyRecord] {
@@ -288,7 +298,7 @@ final class Library: ObservableObject {
     try validated(JSONDecoder().decode(CollectionFile.self, from: Data(contentsOf: url)))
   }
   var syncAvailable: Bool { !readFailed }
-  func syncDocument() throws -> Any {
+  static func syncDocument(rows: [CopyRecord], wishes: [WishRecord]) throws -> Any {
     let hasCustom = rows.contains { $0.custom != nil } || wishes.contains { $0.custom != nil }
     let doc = CollectionFile(version: hasCustom ? 6 : 5, rows: rows.map(\.forBackup), wishes: wishes.map(\.forBackup))
     return try JSONSerialization.jsonObject(with: JSONEncoder().encode(doc))
@@ -343,7 +353,14 @@ final class Library: ObservableObject {
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     let selectedID = id ?? (rows.indices.contains(selected) ? rows[selected].id : nil)
     let next = updated.firstIndex { $0.id == selectedID } ?? max(0, min(selected, updated.count - 1))
-    try Self.write(updated, to: file, selectedID: updated.indices.contains(next) ? updated[next].id : nil, wishes: updatedWishes ?? wishes)
+    let savedWishes = updatedWishes ?? wishes
+    do {
+      try Self.write(updated, to: file, selectedID: updated.indices.contains(next) ? updated[next].id : nil, wishes: savedWishes)
+      VaultDiagnostics.record(.libraryWrite, .ok, count: updated.count + savedWishes.count)
+    } catch {
+      VaultDiagnostics.record(.libraryWrite, .failed)
+      throw error
+    }
     if let updatedWishes { wishes = updatedWishes }
     rows = updated
     revision &+= 1
@@ -403,8 +420,17 @@ final class Library: ObservableObject {
       updated.append(row)
     } else {
       row.targetPrice = updated[index].targetPrice
+      row.wear = updated[index].wear
       updated[index] = row
     }
     try commit(updated, selecting: row.id)
+  }
+
+  func setWear(_ level: Int, for id: UUID) throws {
+    guard (0...100).contains(level), let index = rows.firstIndex(where: { $0.id == id }),
+          rows[index].wear ?? 0 != level else { return }
+    var updated = rows
+    updated[index].wear = level
+    try commit(updated)
   }
 }

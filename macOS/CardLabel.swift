@@ -141,15 +141,6 @@ struct CardArtwork: Hashable {
   // Coordinates in the 672 × 992 cartridge artwork, measured from the lower left.
   private static let stickerFrame = CGRect(x: 48, y: 203, width: 576, height: 718)
 
-  func stickerThumbnail() -> NSImage? {
-    let rendered = render(thumbnail: true)
-    guard let image = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-    let scale = CGFloat(image.width) / 672
-    let rect = CGRect(x: 48 * scale, y: 71 * scale, width: 576 * scale, height: 718 * scale)
-    guard let sticker = image.cropping(to: rect) else { return nil }
-    return NSImage(cgImage: sticker, size: .zero)
-  }
-
   private static let contentBounds: [String: [Int]] = {
     guard let url = Bundle.main.url(forResource: "content-bounds", withExtension: "json", subdirectory: "Catalog"),
           let data = try? Data(contentsOf: url),
@@ -157,6 +148,23 @@ struct CardArtwork: Hashable {
     else { return [:] }
     return bounds
   }()
+
+  private static func cropContent(_ image: CGImage, key: String, sourceWidth: Int, sourceHeight: Int) -> CGImage? {
+    guard let edges = contentBounds[key] else { return nil }
+    let bounds: CGRect
+    switch edges.count {
+    case 2:
+      bounds = CGRect(x: 0, y: edges[0], width: sourceWidth, height: edges[1] - edges[0])
+    case 4:
+      bounds = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
+    default:
+      return nil
+    }
+    guard !bounds.isEmpty,
+          CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight).contains(bounds) else { return nil }
+    return image.cropping(to: bounds.applying(CGAffineTransform(
+      scaleX: CGFloat(image.width) / CGFloat(sourceWidth), y: CGFloat(image.height) / CGFloat(sourceHeight))))
+  }
 
   private static let cache: NSCache<NSString, NSImage> = {
     let images = NSCache<NSString, NSImage>()
@@ -246,6 +254,26 @@ struct CardArtwork: Hashable {
     return Self.printContext.createCGImage(filtered, from: input.extent) ?? image
   }
 
+  private func drawCustomCover(_ image: CGImage, in target: CGRect, context: CGContext) {
+    let w = CGFloat(image.width), h = CGFloat(image.height)
+    let fill = max(target.width / w, target.height / h)
+    let fit = min(target.width / w, target.height / h)
+    func frame(_ scale: CGFloat) -> CGRect {
+      CGRect(x: target.midX - w * scale / 2, y: target.midY - h * scale / 2,
+             width: w * scale, height: h * scale)
+    }
+    if layout == .overlay, fill > fit * 1.005 {
+      let input = CIImage(cgImage: image)
+      let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: 22 / fill).cropped(to: input.extent)
+      if let background = Self.printContext.createCGImage(blurred, from: input.extent) {
+        context.draw(background, in: frame(fill))
+      }
+      context.setFillColor(gray: 0, alpha: 0.32)
+      context.fill(target)
+    }
+    context.draw(image, in: frame(layout == .fullBleed ? fill : fit))
+  }
+
   func render(thumbnail: Bool) -> NSImage {
     let cache = thumbnail ? Self.thumbnails : Self.cache
     let keyForCache = cacheKey
@@ -280,7 +308,7 @@ struct CardArtwork: Hashable {
     } else {
       source = nil
     }
-    let stickerWidth = source.map { $0.width == 672 && $0.height == 419 ? 336 : $0.width } ?? 0
+    let stickerWidth = source.map { custom == nil && $0.width == 672 && $0.height == 419 ? 336 : $0.width } ?? 0
     let outputScale: CGFloat = thumbnail ? 0.125 : min(2, max(CGFloat(base.width)/CGFloat(w), CGFloat(stickerWidth)/Self.stickerFrame.width))
     let outputWidth = max(1, Int((CGFloat(w) * outputScale).rounded()))
     let outputHeight = max(1, Int((CGFloat(h) * outputScale).rounded()))
@@ -304,7 +332,7 @@ struct CardArtwork: Hashable {
       if let source {
         let image = printImage(source.pixels, thumbnail: thumbnail)
         // Earlier catalog files hold two 336 × 419 stickers side by side.
-        let sticker = source.width == 672 && source.height == 419
+        let sticker = custom == nil && source.width == 672 && source.height == 419
           ? image.cropping(to: CGRect(x: 0, y: 0, width: image.width / 2, height: image.height)) : image
         if let sticker {
           ctx.saveGState()
@@ -314,10 +342,10 @@ struct CardArtwork: Hashable {
           ctx.interpolationQuality = .high
           let target = Self.stickerFrame
           ctx.clip(to: target)
-          let pixelScale = CGFloat(sticker.height) / CGFloat(source.height)
-          if layout == .fullBleed, !parody, let edges = Self.contentBounds[key],
-             edges.count == 2, edges[0] >= 0, edges[1] <= source.height, edges[0] < edges[1],
-             let face = sticker.cropping(to: CGRect(x: 0, y: CGFloat(edges[0]) * pixelScale, width: CGFloat(sticker.width), height: CGFloat(edges[1] - edges[0]) * pixelScale)) {
+          if custom != nil {
+            drawCustomCover(sticker, in: target, context: ctx)
+          } else if layout == .fullBleed, !parody,
+                    let face = Self.cropContent(sticker, key: key, sourceWidth: source.width, sourceHeight: source.height) {
             let scale = max(target.width / CGFloat(face.width), target.height / CGFloat(face.height))
             let size = CGSize(width: CGFloat(face.width) * scale, height: CGFloat(face.height) * scale)
             ctx.draw(face, in: CGRect(x: target.midX - size.width / 2, y: target.midY - size.height / 2, width: size.width, height: size.height))

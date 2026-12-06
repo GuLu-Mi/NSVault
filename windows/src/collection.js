@@ -4,9 +4,12 @@ import {enterCustomCard,savedCustomReleases} from '../../android/src/main/assets
 import {t} from './desktop-locale.js';
 import {ranked,searchEntry} from '../../android/src/main/assets/catalog-search.js';
 import {createPicker} from './picker.js';
+import {bindJsonExport} from './json-export.js';
+import {styleDate} from '../../android/src/main/assets/date-field.js';
 import {language,defaultCurrency,gameTitle} from '../../android/src/main/assets/locale.js';
-import {cardLabel,faceElement} from '../../android/src/main/assets/card-face.js';
-import {editAddedTime,importBackup,mergeBackup,exportBackup,money,currencies,physicalEditionKey} from '../../android/src/main/assets/library.js';
+import {cardLabel,faceArt,faceElement} from '../../android/src/main/assets/card-face.js';
+import {mediaIcon} from '../../android/src/main/assets/media-icons.js';
+import {packagingNames,releaseMarkets,releaseTimestamp,editAddedTime,importBackup,mergeBackup,exportBackup,money,currencies,physicalEditionKey} from '../../android/src/main/assets/library.js';
 
 import {readLibrary,writeLibrary} from './library-storage.js';
 const get=id=>document.getElementById(id);
@@ -20,7 +23,8 @@ export const records = saved === null ? samples.filter(([id])=>catalog.has(id)).
   id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'), release, region:'', currency:'CNY', paid:money(String(price),'CNY')
 })) : saved;
 for(const release of savedCustomReleases(records))catalog.set(release.id,release);
-export const wish=new URL(location.href).searchParams.get('tab')==='wish';
+export let wish=new URL(location.href).searchParams.get('tab')==='wish';
+export function setWishTab(active){wish=active}
 const integerFormat=new Intl.NumberFormat(language);
 const decimalFormat=new Intl.NumberFormat(language,{minimumFractionDigits:2,maximumFractionDigits:2});
 function formatPrice(currency, amount) {
@@ -32,13 +36,21 @@ export function priceText(row, labeled=false) {
   const [currency,amount]=value.split(' ');
   return formatPrice(currency,Number(amount));
 }
+export function typeOf({edition,region,code}){
+  if(edition.custom)return t('实体游戏卡');
+  const market=['HK','TW'].includes(region)?'CHT':region;
+  const pressings=edition.variants[market]||Object.values(edition.variants).flat();
+  const types=new Set(pressings.map(variant=>variant.format));
+  const kind=pressings.find(variant=>variant.code===code)?.format||(types.size===1?[...types][0]:'varies');
+  return t(({original:'实体游戏卡',switch2:'实体游戏卡',enhanced:'实体游戏卡（含二代升级内容）',gameKey:'游戏钥匙卡'})[kind]||'卡带类型因发行版而异');
+}
 
 export function describe(item) {
   const r=catalog.get(item.release);
   return {...item,edition:r,title:gameTitle(r),english:r.english,aliases:r.terms,code:item.printedCode||cardLabel(r,item.region),generation:r.gen,marketName:t(regions[item.region]||'地区未记录')};
 }
-export const rows=records.filter(item=>catalog.has(item.release)&&Boolean(item.wish)===wish).map(describe);
-export const heading=t(wish?'心愿单':'我的陈列架');
+export const rows=records.filter(item=>catalog.has(item.release)).map(describe);
+export const heading=t('我的陈列架');
 function sidebarSummary(current=rows) {
   if(wish)return t('%d 个心愿').replace('%d',current.length);
   const count=String(current.length);
@@ -52,8 +64,23 @@ function sidebarSummary(current=rows) {
   return t('%d 张 · 合计 %@').replace('%d',count).replace('%@',prices.join(' / ')||'—');
 }
 export {sidebarSummary};
-get(wish?'wishTab':'shelfTab').setAttribute('aria-current','page');
-get('search').placeholder=t(wish?'搜索心愿单':'搜索我的收藏');
+let wearWrites=Promise.resolve(true);
+export function saveCopyWear(id,wear){
+  wearWrites=wearWrites.then(async()=>{
+    const record=records.find(item=>item.id===id&&!item.wish);
+    if(!record)return false;
+    if((record.wear??0)===wear)return true;
+    const next=records.map(item=>item===record?{...record,wear}:item);
+    try{await writeLibrary(next)}
+    catch{alert(t('保存失败，请检查设备剩余空间后重试。'));return false}
+    record.wear=wear;
+    const row=rows.find(item=>item.id===id);
+    if(row)row.wear=wear;
+    document.dispatchEvent(new Event('vault-sync-dirty'));
+    return true;
+  });
+  return wearWrites;
+}
 async function save(next,tab=wish,id='',fromSync=false){
   try {await writeLibrary(next)}
   catch {alert(t('保存失败，请检查设备剩余空间后重试。'));return}
@@ -62,7 +89,7 @@ async function save(next,tab=wish,id='',fromSync=false){
   if(tab!==wish){location.search=tab?'?tab=wish':'';return}
   records.splice(0,records.length,...next);
   updateCustomGames();indexPersonalEditions();
-  rows.splice(0,rows.length,...records.filter(item=>catalog.has(item.release)&&Boolean(item.wish)===wish).map(describe));
+  rows.splice(0,rows.length,...records.filter(item=>catalog.has(item.release)).map(describe));
   if(!fromSync)for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   get('export').disabled=!records.length;
   document.dispatchEvent(new CustomEvent('vault-library-change',{detail:{selected:id}}));
@@ -80,10 +107,7 @@ get('backupFile').onchange=async e=>{
   finally{e.target.value=''}
 };
 get('export').disabled=!records.length;
-get('export').onclick=()=>{
-  const url=URL.createObjectURL(new Blob([JSON.stringify(exportBackup(records),null,2)],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='NSVault-collection.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-};
+bindJsonExport(get('export'),'backup','NSVault-collection.json',()=>JSON.stringify(exportBackup(records),null,2));
 const group=new Map();
 for(const r of releases){
   if(!group.has(r.game))group.set(r.game,{name:gameTitle(r),editions:[],terms:[]});
@@ -122,45 +146,95 @@ function updateCustomGames(){
   }
 }
 updateCustomGames();indexPersonalEditions();
-let game, edition, region, currency, targetCurrency, editing, toWish;
+let game, edition, region, currency, editing, toWish, actionTitle;
 let hits=[], visibleGames=0;
 const generationFilter=createGenerationFilter(get('addGen'),filter);
 const currencyNames=new Intl.DisplayNames([language],{type:'currency'});
+const currencyLabel=value=>value+' · '+currencyNames.of(value);
 const picker=createPicker(get('pickerMenu'));
+const syncAddedDate=styleDate(get('addedAt'),t('上架日期'));
+const syncAcquiredDate=styleDate(get('acquired'),t('购买日期'));
+get('customAdd').prepend(mediaIcon('add'));
+function refreshFanPreview(){
+  const sample=edition||game.editions[0];
+  get('fanPreview').hidden=!faceArt(sample,region).fan;
+}
+function refreshCardCode(){
+  const code=get('printed').value.trim().toUpperCase()||cardLabel(edition,region);
+  get('cardFormat').textContent=typeOf({edition,region,code});
+  get('cardNumber').textContent=code;
+  const hint=region&&!releaseMarkets(edition).includes(region)
+    ?t('该地区暂无发行记录，可按手中实卡填写。')
+    :code.includes('XXXXX')?t('X 表示待确认的编号。'):'';
+  get('cardCodeHint').textContent=hint;
+  get('cardCodeHint').hidden=!hint;
+}
+function refreshDuplicateHint(){
+  const last=!editing&&!toWish&&edition&&records.findLast(record=>
+    !record.wish&&record.release===edition.id&&record.region===region&&
+    physicalEditionKey(record.physicalEdition)===physicalEditionKey(get('physicalEdition').value));
+  get('duplicateHint').hidden=!last;
+  get('duplicateHint').textContent=last?t('已收藏这个版本，上次入手 %@。可再记录一张。').replace('%@',priceText(last)):'';
+}
 function setRegion(value){
-  region=value;
-  get('market').textContent=t(regions[value]);
-  const codes=(edition?.variants[value==='TW'||value==='HK'?'CHT':value]||[]).map(v=>v.code).filter(Boolean);
+  region=Object.hasOwn(regions,value)?value:'';
+  readAddedAt=editAddedTime(get('addedAt'),releaseTimestamp(edition,region));
+  syncAddedDate();
+  get('market').textContent=t(regions[region]);
+  refreshFanPreview();
+  const names=packagingNames(edition,editing,region);
+  get('packagingField').hidden=!names.length;
+  if(!names.includes(get('physicalEdition').value))setPackaging('');
+  const codes=(edition.variants[region==='TW'||region==='HK'?'CHT':region]||[]).map(v=>v.code).filter(Boolean);
   get('knownCodes').replaceChildren(...[...new Set(codes)].map(code=>new Option(code,code)));
-  get('printed').value=codes.length ? codes[0] : '';
+  get('printed').value=new Set(codes).size===1 ? codes[0] : '';
+  refreshCardCode();refreshDuplicateHint();
 }
 function setCurrency(value){
   currency=value;
-  get('unit').textContent=value;
+  get('unit').textContent=currencyLabel(value);
   get('amount').step=['JPY','KRW'].includes(value)?'1':'0.01';
 }
-picker('market',()=>Object.keys(regions).map(value=>({value,label:t(regions[value])})),()=>region,setRegion);
-picker('unit',()=>currencies.map(value=>({value,label:value+' · '+currencyNames.of(value)})),()=>currency,setCurrency);
-
-function setTargetCurrency(value){
-  targetCurrency=value;get('targetUnit').textContent=value;
-  get('targetAmount').step=['JPY','KRW'].includes(value)?'1':'0.01';
+function availableMarkets(){
+  return ['',...releaseMarkets(edition,editing?.release===edition.id?editing.region:null)];
 }
-picker('targetUnit',()=>currencies.map(value=>({value,label:value+' · '+currencyNames.of(value)})),()=>targetCurrency,setTargetCurrency);
-picker('editionPreset',()=>edition.physicalEditions.map(p=>({value:p.name,label:p.name})),()=>get('physicalEdition').value,value=>{get('physicalEdition').value=value});
+picker('market',()=>{
+  const known=availableMarkets();
+  return [...new Set([...known,...Object.keys(regions)])].map(value=>({
+    value,label:t(regions[value]),detail:known.includes(value)?'':t('暂无发行资料')
+  }));
+},()=>region,setRegion);
+picker('unit',()=>currencies.map(value=>({value,label:currencyLabel(value)})),()=>currency,setCurrency);
+function setPackaging(value){
+  get('physicalEdition').value=value;
+  get('editionPreset').textContent=t(value||'未选择');
+  refreshDuplicateHint();
+}
+picker('editionPreset',()=>['',...packagingNames(edition,editing,region)].map(value=>({value,label:t(value||'未选择')})),()=>get('physicalEdition').value,setPackaging);
 function selectEdition(item){
-  edition=item;get('physicalEdition').value='';
-  get('editionPreset').hidden=!item.physicalEditions?.length;
-  get('editionPreset').textContent=t('选择');
-  get('fanPreview').hidden=!item.fan && !Object.values(item.regional).some(r=>r.fan);
-  setRegion('');
-  for(const input of get('gen').querySelectorAll('input'))input.checked=input.value===item.id;
+  edition=item;
+  get('editionFields').hidden=!item;
+  get('saveCard').disabled=!item;
+  get('printedCorrection').open=false;
+  region='';
+  for(const input of get('gen').querySelectorAll('input'))input.checked=input.value===item?.id;
+  if(item){
+    setPackaging(editing?.release===item.id?editing.physicalEdition||'':'');
+    setRegion('');
+  }else{
+    readAddedAt=editAddedTime(get('addedAt'),null);
+    syncAddedDate();refreshFanPreview();refreshDuplicateHint();
+  }
 }
 function showPicker(show){
   get('gamePicker').hidden=!show;
   get('recordFields').hidden=show;
   get('saveCard').hidden=show;
-  if(show)get('find').focus();
+  get('customAdd').hidden=!show;
+  get('gameCount').hidden=!show;
+  get('editorTitle').textContent=t(show?'选择游戏':actionTitle);
+  get('editor').querySelector('.editor-body').scrollTop=0;
+  if(show)get('find').focus();else get('editorTitle').focus({preventScroll:true});
 }
 function chooseGame(choice){
   const changed=choice!==game;
@@ -173,18 +247,29 @@ function chooseGame(choice){
       input.onchange=()=>selectEdition(item);
       span.textContent='NS'+item.gen;label.append(input,span);return label;
     }));
-    selectEdition(game.editions.find(r=>r.gen===generationFilter.value)||game.editions[0]);
+    selectEdition(game.editions.length===1?game.editions[0]:null);
   }
-  showPicker(false);get('market').focus();
+  showPicker(false);
 }
 function moreGames(){
   const page=hits.slice(visibleGames,visibleGames+80);
   const batch=document.createDocumentFragment();
   for(const item of page){
-    const button=document.createElement('button'),title=document.createElement('b'),meta=document.createElement('small');
+    const button=document.createElement('button'),title=document.createElement('b');
     button.type='button';title.textContent=item.name;
-    meta.textContent=item.editions.map(r=>'NS'+r.gen).join(' / ');
-    button.append(title,meta);button.onclick=()=>chooseGame(item);batch.append(button);
+    button.setAttribute('aria-current',String(item===game));
+    button.append(title);
+    for(const release of item.editions){
+      const badge=document.createElement('span');
+      badge.className='editor-game-badge';badge.dataset.gen=release.gen;badge.textContent='NS'+release.gen;
+      button.append(badge);
+    }
+    button.onclick=()=>{
+      get('gameResults').querySelector('[aria-current=true]')?.setAttribute('aria-current','false');
+      button.setAttribute('aria-current','true');
+      chooseGame(item);
+    };
+    batch.append(button);
   }
   get('gameResults').append(batch);
   visibleGames+=page.length;get('moreGames').hidden=visibleGames>=hits.length;
@@ -192,7 +277,10 @@ function moreGames(){
 get('moreGames').onclick=moreGames;
 function filter(){
   const q=norm(get('find').value);
-  hits=ranked(generationFilter.value?games.filter(g=>g.editions.some(r=>r.gen===generationFilter.value)):games,q,g=>g.lookup);
+  const available=games.filter(g=>!g.editions[0].custom&&(!generationFilter.value||g.editions.some(r=>r.gen===generationFilter.value)));
+  hits=ranked(available,q,g=>g.lookup);
+  get('gameCount').textContent=t(q?'按匹配程度 · %d 款':'按名称排序 · %d 款')
+    .replace('%d',integerFormat.format(hits.length));
   visibleGames=0;get('gameResults').replaceChildren();moreGames();
   get('noGames').hidden=hits.length!==0;
   get('gameResults').parentElement.scrollTop=0;
@@ -203,33 +291,49 @@ export function openEditor({row=null,release=null,market='',wishlist=wish,query=
   get('editor').querySelector('form').reset();get('formError').textContent='';
   game=null;edition=null;
   const converting=row?.wish&&!wishlist;
-  readAddedAt=editAddedTime(get('addedAt'),!row||converting?Date.now():row.addedAt);
-  get('editorTitle').textContent=t(row?(converting?'转入收藏':wishlist?'编辑心愿':'编辑卡带'):wishlist?'加入心愿单':'添加到收藏');
-  get('amountLabel').textContent=t(wishlist?'目标价':'入手价');
+  actionTitle=row?(converting?'转入收藏':wishlist?'编辑心愿':'编辑卡带'):wishlist?'添加心愿':'添加卡带';
+  get('amountLabel').textContent=t(wishlist?'目标价（选填）':'入手价');
   get('purchaseFields').hidden=wishlist;get('pickGame').hidden=!!row;
+  get('targetReference').hidden=!converting||!row.target;
+  get('targetQuote').textContent=converting&&row.target?priceText(row):'';
   const [unit,amount]=((wishlist?row?.target:row?.paid)||((row?.currency||defaultCurrency)+' ')).split(' ');
   setCurrency(unit);get('amount').value=amount;
-  const [targetUnit,target]=(row?.target||(defaultCurrency+' ')).split(' ');
-  setTargetCurrency(targetUnit);get('targetAmount').value=target;
   for (const field of ['acquired','source','note']) get(field).value=row?.[field]||'';
+  syncAcquiredDate();
   get('editor').showModal();
   const selected=catalog.get(row?.release||release);
   if(selected){
-    chooseGame(group.get(selected.game));selectEdition(selected);setRegion(row?.region||market);
-    if(row?.printedCode)get('printed').value=row.printedCode;
-    get('physicalEdition').value=row?.physicalEdition||'';
-  }else{get('find').value=query;filter();showPicker(true);get('find').focus()}
+    chooseGame(group.get(selected.game));
+    if(edition!==selected)selectEdition(selected);
+    if(row?.region||market)setRegion(row?.region||market);
+    if(row&&!converting)readAddedAt=editAddedTime(get('addedAt'),row.addedAt);
+    syncAddedDate();
+    if(row){
+      get('printed').value=row.printedCode||'';
+      refreshCardCode();
+    }
+  }else{get('find').value=query;filter();showPicker(true)}
 }
 get('customAdd').onclick=()=>enterCustomCard(t,get('find').value,generationFilter.value,release=>{
   chooseGame({name:release.name,editions:[release],terms:[release.name]});
-});
+}, {desktop:true});
 get('addCard').onclick=()=>openEditor();
 get('fanPreview').onclick=()=>{
-  get('previewFace').replaceChildren(faceElement({release:edition,region,code:get('printed').value||cardLabel(edition,region),fan:true,language,base:'./library/'}));
+  const release=edition||game.editions[0];
+  const spec={release,region,code:(edition&&get('printed').value)||cardLabel(release,region),
+    crop:localStorage.getItem('vault-cover-layout')==='crop',language,base:'./library/'};
+  for(const [id,fan] of [['previewOriginal',false],['previewFan',true]]){
+    get(id).replaceChildren(faceElement({...spec,fan}));
+  }
   get('artPreview').showModal();
 };
-get('pickGame').onclick=()=>showPicker(true);
+get('pickGame').onclick=()=>{filter();showPicker(true)};
+get('printed').oninput=refreshCardCode;
 get('find').oninput=filter;
+const gameList=get('gameResults').parentElement;
+gameList.addEventListener('scroll',()=>{
+  if(!get('moreGames').hidden&&gameList.scrollTop+gameList.clientHeight>=gameList.scrollHeight-120)moreGames();
+});
 get('find').onkeydown=event=>{
   if(!event.isComposing && ['Enter','ArrowDown'].includes(event.key)){
     event.preventDefault();get('gameResults').querySelector('button')?.focus();
@@ -248,16 +352,21 @@ get('editor').querySelector('form').onsubmit=e=>{
     const known=Array.from(get('knownCodes').options).some(option=>option.value===printedCode);
     const pattern=edition.gen===1?/^L[A-D]-[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{3,4}$/:/^L[BNP]-[A-Z0-9]{5}-[A-Z0-9]{3,4}-[A-Z0-9]$/;
     if(printedCode&&!known&&!pattern.test(printedCode)){
-      get('formError').textContent=t('请按卡面格式填写完整编号。');return;
+      get('formError').textContent=t('请按卡面格式填写完整编号。');
+      get('printedCorrection').open=true;
+      get('printed').focus();
+      return;
     }
     const previous=records.find(r=>r.id===editing?.id);
     const entry={...previous,id:previous?.id||crypto.randomUUID().toUpperCase(),wish:toWish,release,region,currency,printedCode};
+    delete entry.pcb;
     if(edition.custom)entry.custom=edition.custom;
     if(physicalEdition)entry.physicalEdition=physicalEdition;else delete entry.physicalEdition;
     if(toWish)entry.target=value;
     else{
-      entry.paid=value;entry.target=money(get('targetAmount').value,targetCurrency);
+      entry.paid=value;
       entry.addedAt=readAddedAt();
+      if(!previous||previous.wish)entry.createdAt=Date.now();
       for(const field of ['acquired','source','note'])entry[field]=get(field).value.trim();
     }
     const next=previous?records.map(r=>r.id===entry.id?entry:r):[...records,entry];
@@ -276,17 +385,18 @@ export async function removeRecord(row){
   if(await confirmAction(action,row.title,action))save(records.filter(r=>r.id!==row.id));
 }
 export function ordered(list,field,asc){
-  return [...list].sort((a,b)=>compareCopies(a,b,field,asc?1:-1,collator));
+  const legacyOrder=new Map(records.map(({id},index)=>[id,index]));
+  return [...list].sort((a,b)=>compareCopies(a,b,field,asc?1:-1,collator,legacyOrder));
 }
 
 export async function addTimelineWish(release,region){
   if(records.some(r=>r.wish&&r.release===release&&r.region===region&&!physicalEditionKey(r.physicalEdition)))return false;
-  const wishRecord={id:crypto.randomUUID().toUpperCase(),wish:true,release,region,currency:defaultCurrency,addedAt:Date.now()};
+  const wishRecord={id:crypto.randomUUID().toUpperCase(),wish:true,release,region,currency:defaultCurrency};
   try{await writeLibrary([...records,wishRecord])}
   catch{alert(t('保存失败，请检查设备剩余空间后重试。'));return false}
   records.push(wishRecord);
   document.dispatchEvent(new Event('vault-sync-dirty'));
-  if(wish)rows.push(describe(wishRecord));
+  rows.push(describe(wishRecord));
   get('export').disabled=false;
   return true;
 }

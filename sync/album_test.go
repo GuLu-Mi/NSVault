@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +13,30 @@ import (
 )
 
 func keyFor(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+
+func TestLocalAlbumVideoRanges(t *testing.T) {
+	e := device(t, "phone")
+	video := []byte("0123456789")
+	item := addMedia(t, e, "game", "clip.mp4", "video/mp4", video)
+	url := "/album-media/" + item.Game + "/" + item.Hash
+	rangeRequest := httptest.NewRequest(http.MethodGet, url, nil)
+	rangeRequest.Header.Set("Range", "bytes=3-5")
+	reply := httptest.NewRecorder()
+	e.serveLocalAlbum(reply, rangeRequest)
+	if reply.Code != http.StatusPartialContent || reply.Body.String() != "345" || reply.Header().Get("Content-Type") != "video/mp4" {
+		t.Fatalf("incorrect video range: %d %s", reply.Code, reply.Body.String())
+	}
+	for _, missing := range []string{"/album-media/" + keyFor("another") + "/" + item.Hash, url} {
+		if missing == url {
+			req(t, e, request{Op: "album", Media: &mediaMessage{Op: "remove", Item: &item}})
+		}
+		reply := httptest.NewRecorder()
+		e.serveLocalAlbum(reply, httptest.NewRequest(http.MethodGet, missing, nil))
+		if reply.Code != http.StatusNotFound {
+			t.Fatalf("invalid media must return 404, got %d", reply.Code)
+		}
+	}
+}
 func addMedia(t *testing.T, e *engine, game, name, mime string, data []byte) mediaItem {
 	t.Helper()
 	e.Lock()

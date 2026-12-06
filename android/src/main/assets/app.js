@@ -1,16 +1,21 @@
 import {compareCopies} from './collection-sort.js';
+import {diagnostic,diagnosticsJSON} from './diagnostics.js';
 import {generationFilter} from './generation-filter.js';
 import {enterCustomCard,savedCustomReleases} from './custom-card.js';
 import {showAlbum, closeAlbum, dismissAlbumLayer} from './album.js';
 import {ranked,searchEntry,searchRecordEntry} from './catalog-search.js';
 import {styleSelect,choose as showChoices,dismissChoices} from './choices.js';
+import {styleDate} from './date-field.js';
 import {cardLabel,faceArt,paintFace,faceElement} from './card-face.js';
 import {bindCardGloss} from './card-gloss.js';
-import { editAddedTime, displayAddedTime, currencies, money, exportBackup, importBackup, mergeBackup, physicalEditionKey } from './library.js';
+import { packagingNames, releaseMarkets, releaseTimestamp, editAddedTime, displayAddedTime, currencies, money, exportBackup, importBackup, mergeBackup, physicalEditionKey } from './library.js';
 import {language, defaultCurrency, t, gameTitle, localize} from './locale.js';
+import {localJSON} from './local-json.js';
 localize();
 const el = id => document.getElementById(id);
 const glyphs = {
+  sort:'<path d="M8 19V5m-4 4 4-4 4 4m4-4v14m-4-4 4 4 4-4"/>',
+  settings:'<path d="M10 3h4l.8 2.6 1.8 1 2.5-.6 2 3.5-1.7 1.7v1.6l1.7 1.7-2 3.5-2.5-.6-1.8 1L14 21h-4l-.8-2.6-1.8-1-2.5.6-2-3.5 1.7-1.7v-1.6L2.9 9.5l2-3.5 2.5.6 1.8-1L10 3Z"/><circle cx="12" cy="12" r="2.8"/>',
   more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
   globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   sound:'<path d="M4 9h4l5-4v14l-5-4H4zM17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
@@ -27,15 +32,19 @@ const glyphs = {
 };
 function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24">'+glyphs[k]+'</svg>'}
 document.querySelectorAll('[data-icon]').forEach(n=>n.innerHTML=icon(n.dataset.icon));
+document.addEventListener('keydown',e=>{if(e.key==='Tab')document.documentElement.dataset.keyboard='true'},true);
+document.addEventListener('pointerdown',()=>{delete document.documentElement.dataset.keyboard},true);
 const regions={HK:'港版',TW:'台版',ASI:'亚洲版',AUS:'澳版',CHN:'国行版',CHT:'港台版',EUR:'欧版',JPN:'日版',KOR:'韩版',USA:'美版'};
-const releases=await fetch('releases.json').then(r=>r.json());
+const releases=await localJSON('releases.json');
 window.timelineCatalog=releases;
 const catalog=new Map(releases.map(r=>[r.id,r]));
 
 const storageKey='vault-library-v1';
 const saved=VaultLibrary.read() || localStorage.getItem(storageKey);
 function persist(next){
- if(!VaultLibrary.write(JSON.stringify(next))){notice(t('保存失败，请检查设备剩余空间后重试。'));return false}
+ const ok=VaultLibrary.write(JSON.stringify(next));
+ diagnostic('library.write',{result:ok?'ok':'failed',count:next.length});
+ if(!ok){notice(t('保存失败，请检查设备剩余空间后重试。'));return false}
  records.splice(0,records.length,...next);syncLibrary();document.dispatchEvent(new Event('vault-sync-dirty'));return true
 }
 const records=saved?JSON.parse(saved):[];
@@ -49,7 +58,7 @@ const dataMarket=region=>['HK','TW'].includes(region)?'CHT':region;
 function makeCard(release,region=''){
  const r=catalog.get(release);
  return {id:release+'-'+region,release,region,title:gameTitle(r),english:r.english,code:cardLabel(r,region),
-  aliases:r.terms,generation:r.gen,date:r.dates[dataMarket(region)]||'—'};
+  aliases:r.terms,generation:r.gen,date:r.dates[region]||'—'};
 }
 const sortKeys={added:'添加时间',price:'价格（按币种）',purchased:'购买时间',name:'名称'};
 let sort=localStorage.getItem('sort-key')||'added',dir=Number(localStorage.getItem('sort-dir'))||1;
@@ -63,18 +72,17 @@ for(const game of games.values()){
  game.lookup=searchEntry(game.editions[0],gameTitle(game.editions[0]),game.terms);
  game.byGeneration=new Map(game.editions.map(r=>[r.gen,game.editions.length===1?game.lookup:searchEntry(r,gameTitle(r))]));
 }
-let directory=[...games.values()].sort((a,b)=>collator.compare(gameTitle(a.editions[0]),gameTitle(b.editions[0])));
+const directory=[...games.values()].sort((a,b)=>collator.compare(gameTitle(a.editions[0]),gameTitle(b.editions[0])));
 const personalDirectory=new Map();
 const cards=[],owned=[],wishes=[];
 function syncLibrary(){
  cards.length=owned.length=wishes.length=0;
  personalDirectory.clear();
  for(const [id,game] of games)if(game.editions[0].custom){games.delete(id);catalog.delete(game.editions[0].id)}
- directory=directory.filter(g=>!g.editions[0].custom);
  for(const release of savedCustomReleases(records)){
   catalog.set(release.id,release);
   const lookup=searchEntry(release,release.name),game={editions:[release],terms:[release.name],lookup,byGeneration:new Map([[release.gen,lookup]])};
-  games.set(release.game,game);directory.push(game);
+  games.set(release.game,game);
  }
  const physicalNames=new Map();
  for(const record of records){
@@ -102,7 +110,9 @@ function syncLibrary(){
   byGen.set(0,searchEntry(first,gameTitle(first),[...game.terms,...all]));
   personalDirectory.set(game,byGen);
  }
- owned.sort((a,b)=>compareCopies(a,b,sort,dir,collator));
+ const legacyOrder=new Map(owned.map(({id},index)=>[id,index]));
+ owned.sort((a,b)=>compareCopies(a,b,sort,dir,collator,legacyOrder));
+ diagnostic('shelf.ready',{mode:'shelf',count:owned.length});
 }
 syncLibrary();
 const names={shelf:'陈列架',wish:'心愿单',timeline:'发售时间线'};
@@ -118,7 +128,7 @@ const pool=()=>state.tab==='shelf'?owned:state.tab==='wish'?wishes:cards;
 const filtered=()=>pool().filter(c=>!state.gen||state.gen===c.generation);
 function btn(cls,html,fn){const b=document.createElement('button');b.className=cls;b.innerHTML=html;b.onclick=fn;return b}
 function row(c,grid,action,detailArrow=false){
- const selected=c.id===state.selected;
+ const selected=c.id===(detailArrow?listSelectedID:state.selected);
  const b=btn(detailArrow?'row-select':grid?'gridcard':'row','',()=>action(c));
  const entry=detailArrow?document.createElement('div'):b;
  if(detailArrow){entry.className='row shelf-row';entry.append(b)}
@@ -138,7 +148,7 @@ function row(c,grid,action,detailArrow=false){
  return entry
 }
 const rail = el('rail');
-let indexCards,indexFan;
+let indexCards,indexFan,listSelectedID=state.selected;
 let shelfCards = [], step = 0, shown = -1, shelfFan;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function scrollToCard(index, animate) {
@@ -150,6 +160,11 @@ function choose(c){
  if(state.search||state.tab!=='shelf'){state.selected=c.id;openDetail(c);return}
  const index=shelfCards.indexOf(c);
  if(index<0)return;
+ const previous=el('items').querySelector('.on');
+ if(previous){previous.classList.remove('on');previous.setAttribute('aria-current','false')}
+ listSelectedID=c.id;
+ const row=el('items').children[index];
+ if(row?.dataset.card===c.id){row.classList.add('on');row.setAttribute('aria-current','true')}
  if(index!==shown)play('shelf-step');
  updateCaption(index);
  scrollToCard(index,false);
@@ -158,37 +173,122 @@ function choose(c){
 }
 function updateCaption(index){
  const card=shelfCards[index];if(!card)return;
- const previous=el('items').children[shown];
- if(previous){previous.classList.remove('on');previous.setAttribute('aria-current','false')}
  shown=index;state.selected=card.id;
- const row=el('items').children[index];
- if(row?.dataset.card===card.id){row.classList.add('on');row.setAttribute('aria-current','true')}
  el('meta').textContent='NS'+card.generation+'　·　'+market(card)+'　　'+(index+1)+' / '+shelfCards.length;
  el('featured').textContent=card.title;
  el('showDetail').onclick=()=>openDetail(card);
 }
-const stack=el('stack'),faces=new Map();
+const stack=el('stack'),track=document.createElement('div'),faces=new Map(),recentFaces=new Map();
+track.className='face-track';stack.append(track);
 let faceWidth=0,visibleRadius=0,paintFrame=0;
-function paintStack(position){
- if(!faceWidth||!shelfCards.length)return;
- const start=Math.max(0,Math.ceil(position-visibleRadius)),end=Math.min(shelfCards.length-1,Math.floor(position+visibleRadius));
+const androidShelf=/Android/i.test(navigator.userAgent);
+let nativeRail=androidShelf && localStorage.getItem('vault-light-shelf')==='true';
+rail.classList.toggle('native-rail',nativeRail);
+let mountedStart=-1,mountedEnd=-1;
+function clearShelfFaces(){
+ for(const face of [...faces.values(),...recentFaces.values()]){
+  for(const animation of face.motion||[])animation.cancel();
+  face.remove();
+ }
+ faces.clear();recentFaces.clear();mountedStart=mountedEnd=-1;
+}
+function paintNativeRail(index){
+ const radius=Math.ceil(rail.clientWidth/(2*step))+2;
+ const start=Math.max(0,index-radius),end=Math.min(shelfCards.length-1,index+radius);
+ if(start===mountedStart && end===mountedEnd)return;
+ mountedStart=start;mountedEnd=end;
  for(const [i,face] of faces){
-  if(i<start||i>end){face.remove();faces.delete(i)}
+  if(i<start || i>end){face.remove();faces.delete(i)}
  }
  for(let i=start;i<=end;i++){
-  const d=i-position,dist=Math.abs(d),near=Math.min(dist,1),turn=near*near*(3-2*near);
-  const side=Math.sign(d),angle=-side*55*turn,scale=1-turn*.086;
-  const dx=side*faceWidth*(near*.93+Math.max(0,dist-1)*.34);
+  if(faces.has(i))continue;
+  const face=faceElement(faceSpec(shelfCards[i]));
+  face.shelfFace=true;rail.children[i].append(face);faces.set(i,face);
+ }
+}
+el('lightShelfRow').hidden=!androidShelf;
+el('lightShelf').checked=nativeRail;
+el('lightShelf').onchange=event=>{
+ nativeRail=event.target.checked;
+ localStorage.setItem('vault-light-shelf',String(nativeRail));
+ clearShelfFaces();
+ rail.classList.toggle('native-rail',nativeRail);
+ measureRail();
+};
+// Bind the original 3D poses to the scroll offset. Chromium can advance these
+// transforms on the compositor even while a newly visible cover is decoding.
+const shelfTimeline=androidShelf && typeof ScrollTimeline==='function' ?
+ new ScrollTimeline({source:rail,axis:'x'}) : null;
+function cardPose(distance,width,shift=0){
+ const side=Math.sign(distance),dist=Math.abs(distance),near=Math.min(dist,1);
+ const turn=near*near*(3-2*near),angle=-side*55*turn;
+ const x=side*width*(near*.93+Math.max(0,dist-1)*.34)+shift;
+ return {
+  transform:'translate(-50%,-50%) translateX('+x+'px) perspective('+width*4.2+'px) rotateY('+angle+'deg) scale('+(1-turn*.086)+')',
+  edge:'translateX('+(-Math.tan(angle*Math.PI/180)*width*.058)+'px)'
+ };
+}
+function bindShelfMotion(face,index,last){
+ if(face.motionWidth===faceWidth && face.motionLast===last)return;
+ for(const animation of face.motion||[])animation.cancel();
+ const stops=new Set([0,last]);
+ for(let eighth=-8;eighth<=8;eighth++){
+  const position=index+eighth/8;
+  if(position>0 && position<last)stops.add(position);
+ }
+ const transform=[],edge=[];
+ for(const position of [...stops].sort((a,b)=>a-b)){
+  const pose=cardPose(index-position,faceWidth),offset=position/last;
+  transform.push({offset,transform:pose.transform});
+  edge.push({offset,transform:pose.edge});
+ }
+ const options={timeline:shelfTimeline,fill:'both'};
+ face.motion=[face.animate(transform,options),face.edge.animate(edge,options)];
+ face.motionWidth=faceWidth;face.motionLast=last;
+}
+function paintStack(position){
+ if(!faceWidth||!shelfCards.length)return;
+ if(nativeRail){paintNativeRail(Math.round(position));return}
+ const start=Math.max(0,Math.ceil(position-visibleRadius)),end=Math.min(shelfCards.length-1,Math.floor(position+visibleRadius));
+ // Outside the two front positions, every card slides the same distance.
+ // Move their parent on the compositor instead of rewriting each 3D transform.
+ const anchor=Math.floor(position),shift=(position-anchor)*faceWidth*.34;
+ const last=shelfCards.length-1,driven=shelfTimeline && last>0;
+ if(!driven)track.style.transform='translate3d('+(-shift)+'px,0,0)';
+ else if(track.style.transform)track.style.transform='';
+ for(const [i,face] of faces){
+  if(i<start||i>end){
+   face.remove();faces.delete(i);recentFaces.set(i,face);
+   // Keep a short reverse swipe warm without retaining the full collection.
+   if(recentFaces.size>4){
+    const oldest=recentFaces.keys().next().value;
+    const evicted=recentFaces.get(oldest);
+    for(const animation of evicted.motion||[])animation.cancel();
+    evicted.querySelector('vault-face').releaseRaster();
+    recentFaces.delete(oldest);
+   }
+  }
+ }
+ for(let i=start;i<=end;i++){
+  const d=i-position,dist=Math.abs(d);
   let face=faces.get(i);
+  if(!face && recentFaces.has(i)){
+   face=recentFaces.get(i);recentFaces.delete(i);faces.set(i,face);track.append(face);
+  }
   if(!face){
-   const img=faceElement(faceSpec(shelfCards[i]));
+   const img=faceElement(faceSpec(shelfCards[i]));img.shelfFace=true;img.reflect=true;
    face=document.createElement('span');face.className='face';face.dataset.index=i;
    if(shelfCards[i].generation===2)face.style.setProperty('--shell','#951829');
-   face.append(img);stack.append(face);faces.set(i,face);
+   face.edge=document.createElement('i');face.edge.className='face-edge';
+   face.append(face.edge,img);track.append(face);faces.set(i,face);
   }
-  face.style.zIndex=1000-Math.round(dist*10);
-  face.style.setProperty('--lip',(-Math.tan(angle*Math.PI/180)*faceWidth*.058).toFixed(2)+'px');
-  face.style.transform='translate(-50%,-50%) translateX('+dx+'px) perspective('+faceWidth*4.2+'px) rotateY('+angle+'deg) scale('+scale+')';
+  if(dist>=1 && face.anchor===anchor && face.renderWidth===faceWidth)continue;
+  face.anchor=dist>=1?anchor:null;face.renderWidth=faceWidth;
+  const depth=dist<1?1001-Math.round(dist):999-Math.abs(i-anchor);
+  if(face.depth!==depth){face.depth=depth;face.style.zIndex=depth}
+  if(driven){bindShelfMotion(face,i,last);continue}
+  const pose=cardPose(d,faceWidth,shift);
+  face.edge.style.transform=pose.edge;face.style.transform=pose.transform;
  }
 }
 rail.addEventListener('scroll',()=>{
@@ -203,7 +303,8 @@ function measureRail(){
  const w=rail.clientWidth,h=rail.clientHeight;if(!w||!h)return;
  faceWidth=Math.min(w*.30,h*.51,240);
  visibleRadius=Math.max(2,1+(w/2/faceWidth+.4-.93)/.34);
- step=Math.max(1,Math.round(faceWidth*.82));
+ step=Math.max(1,Math.round(faceWidth*(nativeRail?1.08:.82)));
+ rail.style.setProperty('--face',faceWidth+'px');
  stack.style.setProperty('--face',faceWidth+'px');rail.style.setProperty('--step',step+'px');
  scrollToCard(shown,false);paintStack(Math.max(0,shown));
 }
@@ -221,17 +322,18 @@ function hitShelfCard(x,y){
   return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
  });
 }
-bindCardGloss(rail,e=>faces.get(hitShelfCard(e.clientX,e.clientY))?.querySelector('vault-face'),{touch:true});
+bindCardGloss(rail,e=>nativeRail ? e.target.closest('.tile')?.querySelector('vault-face')
+ : faces.get(hitShelfCard(e.clientX,e.clientY))?.querySelector('vault-face'),{touch:true});
 bindCardGloss(el('other'),e=>e.target.closest('.gridcard vault-face'),{touch:true});
 rail.addEventListener('click',event=>{
- const i=event.detail===0 ? event.target.closest('.tile')?.dataset.index : hitShelfCard(event.clientX,event.clientY);
+ const i=nativeRail || event.detail===0 ? event.target.closest('.tile')?.dataset.index : hitShelfCard(event.clientX,event.clientY);
  if(i===undefined)return;
  if(Number(i)===shown)openDetail(shelfCards[i]);else scrollToCard(Number(i),true);
 });
 function shelf(items,c){
  const index=items.indexOf(c);
  if(shelfFan!==state.fan||items.length!==shelfCards.length||items.some((card,i)=>card!==shelfCards[i])){
-  shelfFan=state.fan;shelfCards=items;faces.clear();stack.replaceChildren();
+  shelfFan=state.fan;shelfCards=items;clearShelfFaces();
   rail.replaceChildren(...items.map((card,i)=>{
    const button=document.createElement('button');button.className='tile';button.dataset.index=i;
    button.setAttribute('aria-label',card.title);return button;
@@ -269,9 +371,43 @@ function searchPage(){
  el('other').innerHTML='<button class="back" id="exitSearch">'+icon('back')+t('返回')+' '+t(names[state.tab])+'</button><label class="searchbar">'+icon('search')+'<input id="query" type="search" placeholder="名称、别名或卡号" aria-label="搜索词"></label><div id="results"></div>';
  el('query').setAttribute('aria-label',t('搜索卡带'));el('query').placeholder=t('搜索游戏、别名或卡号');el('query').value=state.query;el('query').oninput=e=>{state.query=e.target.value;showSearchResults()};el('exitSearch').onclick=()=>history.back();showSearchResults()
 }
+const calendar=el('calendar'),calendarPane=el('calendarPane');
+let timelineStatus, timelineTimer, timelineAttempt=0;
+async function openTimeline(){
+ const attempt=++timelineAttempt;
+ timelineStatus='loading';
+ clearTimeout(timelineTimer);
+ el('calendarMessage').textContent=t('正在载入发售时间线…');
+ el('calendarRetry').hidden=true;
+ const fail=phase=>{
+  if(attempt!==timelineAttempt||timelineStatus!=='loading')return;
+  timelineStatus='failed';
+  el('calendarMessage').textContent=t('发售时间线载入失败');
+  el('calendarRetry').hidden=false;
+  diagnostic('timeline.load',{result:'failed',phase});
+ };
+ timelineTimer=setTimeout(()=>fail('page-init'),7000);
+ if(VaultLibrary.bundledAsset){
+  try{
+   const html=await VaultLibrary.bundledAsset('calendar.html');
+   if(typeof html!=='string'||!html)throw Error('Missing bundle calendar');
+   if(attempt===timelineAttempt&&timelineStatus==='loading')calendar.srcdoc=html+'\n<!-- load '+attempt+' -->';
+  }catch{
+   if(attempt===timelineAttempt&&timelineStatus==='loading')fail('bundled-page');
+  }
+ }else calendar.src='calendar.html#load-'+attempt;
+}
+el('calendarRetry').onclick=openTimeline;
+window.timelineReady=doc=>{
+ if(doc!==calendar.contentDocument||timelineStatus==='ready')return;
+ clearTimeout(timelineTimer);
+ timelineStatus='ready';
+ calendarPane.dataset.ready='';
+ diagnostic('timeline.load',{result:'ok',phase:'page-init'});
+};
 function render(){
- const cal=state.tab==='timeline';el('calendar').hidden=!cal;el('pages').hidden=cal;
- if(cal&&!el('calendar').hasAttribute('src'))el('calendar').src='calendar.html';
+ const cal=state.tab==='timeline';calendarPane.hidden=!cal;el('pages').hidden=cal;
+ if(cal&&!timelineStatus)openTimeline();
  el('fan').setAttribute('aria-pressed',state.fan);el('nav').hidden=state.search;el('searchOpen').hidden=state.search||cal;
  for(const n of el('nav').children){n.classList.toggle('on',n.dataset.tab===state.tab);n.setAttribute('aria-current',n.dataset.tab===state.tab?'page':'false')}
  el('heading').textContent=state.search?t('搜索')+' · '+t(names[state.tab]):t(state.tab==='shelf'?'我的陈列架':names[state.tab]);
@@ -283,6 +419,7 @@ function render(){
  }
  const isShelf=!state.search&&state.tab==='shelf';
  el('columns').hidden=!isShelf;el('other').hidden=isShelf;
+ el('other').toggleAttribute('data-empty-shelf',isShelf&&!owned.length);
  if(state.search){searchPage();return}
  if(cal)return
  if(state.tab==='wish'){el('other').innerHTML='<div class="cardgrid" style="margin-top:14px"></div>';pageRows(el('other').firstChild,wishes,c=>row(c,true,choose));if(!wishes.length)el('other').textContent=t('点击＋添加卡带');return}
@@ -298,6 +435,7 @@ function render(){
  }));
  if(c&&(indexCards!==shelfCards||indexFan!==state.fan)){
   indexCards=shelfCards;indexFan=state.fan;
+  if(!items.some(item=>item.id===listSelectedID))listSelectedID=c.id;
   el('items').className='rows';pageRows(el('items'),items,c=>row(c,false,choose,true));
  }
 
@@ -340,13 +478,15 @@ async function openDetail(c,push=true){
  poster.replaceChildren();
  const selectedFace=shelfCards[shown]?.id===c.id ? faces.get(shown)?.querySelector('vault-face') : null;
  const source=selectedFace || document.querySelector('[data-card="'+CSS.escape(c.id)+'"] vault-face')
-  || el('calendar').contentDocument?.querySelector('#items [data-id="'+CSS.escape(c.release)+'"] vault-face');
- if(source?.spec?.code===spec.code && source.spec.crop===spec.crop && source.spec.fan===spec.fan){
+  || calendar.contentDocument?.querySelector('#items [data-id="'+CSS.escape(c.release)+'"] vault-face');
+ if(source?.spec?.release.id===spec.release.id && source.spec.region===spec.region && source.spec.code===spec.code && source.spec.crop===spec.crop && source.spec.fan===spec.fan){
   const image=source.querySelector('canvas');
-  if(image){
+  if(image&&!image.missingArtwork){
    const preview=document.createElement('canvas');
-   preview.width=image.width;preview.height=image.height;
-   preview.getContext('2d').drawImage(image,0,0);poster.append(preview);
+   preview.width=image.width;
+   preview.height=source.reflect?Math.round(image.width*992/672):image.height;
+   const context=preview.getContext('2d');
+   if(context){context.drawImage(image,0,0);poster.append(preview)}
   }
  }
  el('hint').textContent=t('正在载入模型…');
@@ -354,25 +494,60 @@ async function openDetail(c,push=true){
  const face=paintFace(spec,false,width).then(image=>{
   if(version===v)poster.replaceChildren(image);
   return image;
+ }).catch(()=>{
+  if(version===v)poster.replaceChildren(faceElement(spec));
+  return null;
  });
+ let phase='viewer-script';
+ const started=performance.now();
  try{
-  const [texture]=await Promise.all([face,loadViewer()]);
+  await loadViewer();
   if(version!==v)return;
-  viewer??=new AndroidViewer.Viewer(stage, {animateReset:true});
-  await viewer.show(c,texture);
-  // The viewer schedules its first draw with requestAnimationFrame. Swap layers in
-  // the same paint cycle, after that draw and only for the still-open cartridge.
-  requestAnimationFrame(()=>{
-   if(version!==v)return;
-   stage.classList.add('model-ready');poster.replaceChildren();
-   el('hint').textContent=t('单指拖动看背面 · 双击回正');
-  });
+  phase='webgl-init';
+  if(!viewer){
+   viewer=new AndroidViewer.Viewer(stage, {animateReset:true,report:diagnostic,onWearChange:(id,wear)=>{
+    const row=records.find(item=>item.id===id&&!item.wish);
+    if(!row)return false;
+    if((row.wear??0)===wear)return true;
+    return persist(records.map(item=>item===row?{...row,wear}:item));
+   }});
+   const surface=viewer.renderer.domElement;
+   surface.addEventListener('webglcontextlost',()=>{
+    viewer.wear.setReady(false);
+    stage.classList.remove('model-ready');
+    el('hint').textContent=t('当前设备显示卡带正面');
+   });
+   surface.addEventListener('webglcontextrestored',()=>{
+    if(!state.detail||!viewer.yaw.children.length)return;
+    viewer.render();
+    showRenderedModel(version);
+   });
+  }
+  phase='geometry';
+  const copy=records.find(item=>item.id===c.id&&!item.wish);
+  el('wearLabel').textContent=t(copy?'磨损度':'磨损度预览');
+  await viewer.show({...c,wear:copy?.wear,wearCopyID:copy?.id},face,catalog.get(c.release).greenBoards?.includes(c.code));
+  if(version!==v)return;
+  diagnostic('detail.model',{result:'ok',phase,generation:c.generation,elapsedMs:performance.now()-started});
+  showRenderedModel(v);
  }catch{
-  if(version===v)el('hint').textContent=t('当前设备显示卡带正面');
+  if(version!==v)return;
+  diagnostic('detail.model',{result:'failed',phase,generation:c.generation,elapsedMs:performance.now()-started});
+  el('hint').textContent=t('当前设备显示卡带正面');
  }
+}
+function showRenderedModel(detailVersion){
+ // Keep the flat face available while WebKit restores a suspended GPU context.
+ requestAnimationFrame(()=>{
+  if(version!==detailVersion||viewer.renderer.getContext().isContextLost())return;
+  el('model').classList.add('model-ready');
+  viewer.wear.setReady(true);
+  el('hint').textContent=t('单指拖动看背面 · 双击回正');
+ });
 }
 function closeDetail(){
  closeAlbum(el('gameAlbum'));play('close-card');++version;viewer?.close();state.detail=null;el('app').inert=false;el('detail').hidden=true;
+ el('flat').replaceChildren();
  const scroll=el('pages').scrollTop;
  if(!state.search&&state.tab==='shelf')render();
  else if(state.search)showSearchResults();else if(state.tab==='wish')render();
@@ -383,7 +558,7 @@ window.onpopstate=()=>{if(state.detail)closeDetail();else if(state.search){state
 el('close').onclick=()=>history.back();
 document.onkeydown=e=>{if(e.key==='Escape'&&closeDetailMenu(true)){e.preventDefault();return}if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&(state.search||state.detail)){e.preventDefault();history.back()}};
 el('searchOpen').onclick=openSearch;
-el('fan').onclick=()=>{state.fan=!state.fan;localStorage.setItem('vault-fan',state.fan);render();el('calendar').contentWindow?.refreshCovers?.()};
+el('fan').onclick=()=>{state.fan=!state.fan;localStorage.setItem('vault-fan',state.fan);render();calendar.contentDocument?.defaultView?.refreshCovers?.()};
 for(const [k,g] of Object.entries({shelf:'cards',wish:'heart',timeline:'date'})){
  const b=btn('','<span>'+icon(g)+'</span>'+t(names[k]),()=>{state.tab=k;el('pages').scrollTop=0;render()});
  b.dataset.tab=k;el('nav').append(b)
@@ -392,7 +567,7 @@ for(const [k,g] of Object.entries({shelf:'cards',wish:'heart',timeline:'date'}))
 let viewerLoad;
 function loadViewer(){
  if(!viewerLoad) viewerLoad=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='viewer.js';script.onload=resolve;script.onerror=()=>{viewerLoad=null;reject()};document.head.append(script)
+  const script=document.createElement('script');script.src='viewer.js';script.onload=resolve;script.onerror=()=>{script.remove();viewerLoad=null;reject(Error('Card viewer failed to load'))};document.head.append(script)
  });return viewerLoad
 }
 const sounds=new Map();
@@ -474,8 +649,11 @@ function detailActions(c){
 }
 el('currency').replaceChildren(...currencies.map(currency=>new Option(currency,currency)));
 const syncEdition=styleSelect(el('edition'),t('卡带世代'));
+const syncPackaging=styleSelect(el('physicalEdition'),t('包装版本'));
 const syncMarket=styleSelect(el('market'),t('卡带地区'));
 const syncCurrency=styleSelect(el('currency'),t('币种'));
+const syncAddedDate=styleDate(el('addedAt'),t('上架时间'));
+const syncAcquiredDate=styleDate(el('acquired'),t('购买日期'));
 el('pickCode').onclick=()=>showChoices(t('卡带编号'),Array.from(el('codes').options,o=>({value:o.value,label:o.value})),el('printed').value,
  code=>{el('printed').value=code},el('pickCode'));
 function updateCurrency(){
@@ -485,7 +663,7 @@ function updateCurrency(){
 el('currency').onchange=updateCurrency;
 function editRecord(c,wish){
  const existing=records.find(r=>r.id===c.id),converting=existing?.wish&&!wish;
- const readAddedAt=editAddedTime(el('addedAt'),!existing||converting?Date.now():existing.addedAt);
+ let readAddedAt;
  const selectedRelease=catalog.get(c.release);
  const editions=selectedRelease.custom?[selectedRelease]:games.get(selectedRelease.game).editions;
  const dlg=el('saveForm'),field=wish?'target':'paid';
@@ -494,18 +672,22 @@ function editRecord(c,wish){
  el('saveGame').textContent=c.title;el('amountLabel').textContent=t(wish?'目标价':'入手价');
  el('amount').value=amount||'';el('currency').value=currency;updateCurrency();
  el('purchase').hidden=wish;el('saveError').textContent='';
- el('physicalEdition').value=existing?.physicalEdition||'';
  for(const key of ['acquired','source','note'])el(key).value=existing?.[key]||'';
  el('edition').replaceChildren(...editions.map(r=>new Option('NS'+r.gen,r.id)));el('edition').value=c.release;
  function pickRegion(){
   const edition=catalog.get(el('edition').value);
+  readAddedAt=editAddedTime(el('addedAt'),releaseTimestamp(edition,el('market').value));
+  syncAddedDate();
   const codes=[...new Set((edition.variants[dataMarket(el('market').value)]||[]).map(v=>v.code).filter(Boolean))];
   syncEdition();syncMarket();el('pickCode').hidden=!codes.length;
   el('codes').replaceChildren(...codes.map(code=>new Option(code,code)));
   el('printed').value=new Set(codes).size===1?codes[0]:'';
-  const region=el('market').value,packaging=edition.regional[dataMarket(region)]?.package;
-  el('regionalPackage').textContent=packaging?t(packaging):'';
-  el('regionalPackage').hidden=!packaging;
+  const region=el('market').value;
+  const names=packagingNames(edition,existing,region),field=el('physicalEdition'),previous=field.value;
+  el('packagingField').hidden=!names.length;
+  field.replaceChildren(new Option(t('未选择'),''),...names.map(name=>new Option(t(name),name)));
+  field.value=names.includes(previous)?previous:'';
+  syncPackaging();
   el('previewFan').hidden=!faceArt(edition,region).fan;
   el('previewFan').onclick=()=>{
    const sample=makeCard(edition.id,region),spec=faceSpec(sample);
@@ -515,16 +697,25 @@ function editRecord(c,wish){
   };
  }
  function pickEdition(region){
-  el('market').replaceChildren(new Option(t('地区未记录'),''),...Object.keys(regions).map(m=>new Option(t(regions[m]),m)));
-  el('market').value=region;pickRegion();
-  const presets=catalog.get(el('edition').value).physicalEditions||[];
-  el('pickPhysical').hidden=!presets.length;
-  el('pickPhysical').onclick=()=>showChoices(t('实体版本'),presets.map(p=>({value:p.name,label:p.name})),
-   el('physicalEdition').value,name=>{el('physicalEdition').value=name},el('pickPhysical'));
+  const release=catalog.get(el('edition').value),original=existing?.release===release.id?existing:null;
+  const known=releaseMarkets(release,original?.region);
+  const others=Object.keys(regions).filter(m=>!known.includes(m));
+  const options=[...known,...others].map(m=>{
+   const option=new Option(t(regions[m]),m);
+   if(!known.includes(m))option.dataset.detail=t('暂无发行资料');
+   return option;
+  });
+  el('market').replaceChildren(new Option(t('地区未记录'),''),...options);
+  el('market').value=region||'';
+  el('physicalEdition').replaceChildren();
+  pickRegion();
+  if(original?.physicalEdition){el('physicalEdition').value=original.physicalEdition;syncPackaging()}
  }
- el('edition').onchange=()=>{el('physicalEdition').value='';pickEdition(el('market').value)};el('market').onchange=pickRegion;
+ el('edition').onchange=()=>pickEdition('');el('market').onchange=pickRegion;
  pickEdition(c.region);
- if(existing?.printedCode)el('printed').value=existing.printedCode;
+ if(existing&&!converting)readAddedAt=editAddedTime(el('addedAt'),existing.addedAt);
+ syncAddedDate();syncAcquiredDate();
+ if(existing)el('printed').value=existing.printedCode||'';
  dlg.showModal();dlg.scrollTop=0;
  dlg.querySelector('form').onsubmit=e=>{
   e.preventDefault();
@@ -535,6 +726,7 @@ function editRecord(c,wish){
   }
   const entry={...existing,id:existing?.id||crypto.randomUUID().toUpperCase(),release,region,wish,
    currency:el('currency').value,printedCode:el('printed').value.trim().toUpperCase()};
+  delete entry.pcb;
   if(selectedRelease.custom)entry.custom=selectedRelease.custom;
   if(physicalEdition)entry.physicalEdition=physicalEdition;else delete entry.physicalEdition;
   const pattern=catalog.get(release).gen===1?/^L[A-D]-[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{3,4}$/:/^L[BNP]-[A-Z0-9]{5}-[A-Z0-9]{3,4}-[A-Z0-9]$/;
@@ -545,6 +737,7 @@ function editRecord(c,wish){
   if(!wish){
    for(const key of ['acquired','source','note'])entry[key]=el(key).value.trim();
    entry.addedAt=readAddedAt();
+   if(!existing||converting)entry.createdAt=Date.now();
   }
   if(!persist(existing?records.map(r=>r.id===existing.id?entry:r):[...records,entry]))return;
   dlg.close();el('directory').close();
@@ -554,7 +747,7 @@ function editRecord(c,wish){
  };
 }
 window.showRelease=(release,region)=>{if(catalog.has(release))openDetail(makeCard(release,region))};
-el('calendar').title=t('发售时间线');
+calendar.title=t('发售时间线');
 document.querySelectorAll('[data-close]').forEach(b=>{
  b.setAttribute('aria-label',t('关闭'));b.onclick=()=>b.closest('dialog').close();
 });
@@ -601,46 +794,22 @@ function showSort(){
  });
  el('sortChoices').replaceChildren(...rows);el('ordering').showModal();
 }
-el('sortBtn').textContent=t('排序')+' ↕';el('sortBtn').onclick=showSort;
+el('sortBtn').textContent=t('排序');el('sortBtn').insertAdjacentHTML('beforeend',icon('sort'));el('sortBtn').onclick=showSort;
 const languages = {'zh-Hans':'简体中文','zh-Hant':'繁體中文',en:'English',ja:'日本語',ko:'한국어'};
 el('currentLanguage').textContent=languages[language];
-function showPreferences(languagePage=false) {
- el('prefsHome').hidden=languagePage;
- el('languagePage').hidden=!languagePage;
- el('prefsBack').hidden=!languagePage;
- el('prefsTitle').textContent=t(languagePage?'语言':'设置');
-}
 function openPreferences(){
- showPreferences();
  el('options').showModal();
- el('prefsTitle').focus();
-}
-function backToPreferences(){
- showPreferences();
- el('chooseLanguage').focus();
 }
 el('settingsBtn').onclick=openPreferences;
 el('chooseLanguage').onclick=()=>{
- showPreferences(true);
- el('languageChoices').querySelector('[aria-pressed=true]').focus();
-};
-el('prefsBack').onclick=backToPreferences;
-el('options').addEventListener('cancel',event=>{
- if(!el('languagePage').hidden){event.preventDefault();backToPreferences()}
-});
-for(const [code,name] of Object.entries(languages)){
- const option=textButton(name,()=>{
-  if(code===language){backToPreferences();return}
+ const options=Object.entries(languages).map(([value,label])=>({value,label,lang:value}));
+ showChoices(t('语言'),options,language,code=>{
+  if(code===language)return;
   localStorage.setItem('vault-language',code);
   sessionStorage.setItem('reopen-preferences','1');
   location.reload();
- });
- option.className='prefs-row language-choice';
- option.lang=code;
- option.setAttribute('aria-pressed',String(code===language));
- if(code===language)option.insertAdjacentHTML('beforeend',icon('check'));
- el('languageChoices').append(option);
-}
+ },el('chooseLanguage'));
+};
 if(sessionStorage.getItem('reopen-preferences')){
  sessionStorage.removeItem('reopen-preferences');
  openPreferences();
@@ -649,7 +818,7 @@ el('sounds').checked=localStorage.getItem('vault-sounds')==='true';
 el('coverMode').textContent=t(crop?'平铺':'蒙层');
 el('coverLayout').onclick=()=>{
  crop=!crop;localStorage.setItem('vault-cover-layout',crop?'crop':'overlay');el('coverMode').textContent=t(crop?'平铺':'蒙层');
- shelfFan=null;indexCards=null;render();el('calendar').contentWindow?.refreshCovers?.();
+ shelfFan=null;indexCards=null;render();calendar.contentDocument?.defaultView?.refreshCovers?.();
 };
 el('customSounds').hidden=!el('sounds').checked;
 el('sounds').onchange=e=>{
@@ -664,14 +833,14 @@ let theme=localStorage.getItem('vault-theme')||'system';
 const themeChoices=document.querySelectorAll('#options [data-theme]');
 function setTheme(){
  const dark=theme==='dark'||(theme==='system'&&(VaultLibrary.systemDark?.()??systemDark.matches));
- VaultLibrary.setAppearance?.(dark);document.documentElement.classList.toggle('dark',dark);el('calendar').contentDocument?.documentElement.classList.toggle('dark',dark);
+ VaultLibrary.setAppearance?.(dark);document.documentElement.classList.toggle('dark',dark);calendar.contentDocument?.documentElement?.classList.toggle('dark',dark);
  for(const button of themeChoices)button.setAttribute('aria-pressed',String(button.dataset.theme===theme));
 }
 for(const button of themeChoices)button.onclick=()=>{
  theme=button.dataset.theme;localStorage.setItem('vault-theme',theme);setTheme();
 };
 window.refreshAppearance=setTheme;
-systemDark.addEventListener('change',setTheme);el('calendar').addEventListener('load',setTheme);setTheme();
+systemDark.addEventListener('change',setTheme);calendar.addEventListener('load',setTheme);setTheme();
 function notice(text,accept){
  el('noticeText').textContent=text;
  el('noticeCancel').hidden=!accept;el('noticeCancel').onclick=()=>el('notice').close();
@@ -680,14 +849,29 @@ function notice(text,accept){
  if(!el('notice').open)el('notice').showModal();
 }
 window.backupNotice=msg=>notice(t(msg));
-el('exportBtn').onclick=()=>{try{VaultLibrary.exportFile(JSON.stringify(exportBackup(records),null,2))}catch(e){backupNotice(e.message)}};
+el('exportBtn').onclick=()=>{
+ try{VaultLibrary.exportFile(JSON.stringify(exportBackup(records),null,2));diagnostic('backup.export',{result:'started',count:records.length})}
+ catch(e){diagnostic('backup.export',{result:'failed'});backupNotice(e.message)}
+};
+el('exportDiagnostics').onclick=()=>{
+ try{
+  const content=diagnosticsJSON(VaultLibrary.version());
+  if(VaultLibrary.exportDiagnostics)VaultLibrary.exportDiagnostics(content);
+  else {
+   const url=URL.createObjectURL(new Blob([content],{type:'application/json'}));
+   const link=document.createElement('a');link.href=url;link.download='NSVault-diagnostics.json';link.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+ }catch{backupNotice('无法导出诊断日志')}
+};
 el('importBtn').onclick=()=>VaultLibrary.importFile();
 window.receiveBackup=text=>{
  try{
   const merged=mergeBackup(records,importBackup(JSON.parse(text),catalog));
+  diagnostic('backup.import',{result:'ok',count:merged.added});
   if(!merged.added){backupNotice(t('新增记录')+' · 0');return}
   notice(t('合并导入')+'？ '+t('新增记录')+' · '+merged.added,()=>{if(persist(merged.records))render()});
- }catch{backupNotice('文件中有无法识别的收藏记录，请检查备份文件。')}
+ }catch{diagnostic('backup.import',{result:'failed'});backupNotice('文件中有无法识别的收藏记录，请检查备份文件。')}
 };
 window.vaultBack=()=>{
  if(dismissAlbumLayer())return true;
@@ -695,10 +879,9 @@ window.vaultBack=()=>{
  if(closeDetailMenu(true))return true;
  if(dismissChoices())return true;
  if(el('notice').open){el('notice').close();return true}
- if(el('options').open&&!el('languagePage').hidden){backToPreferences();return true}
- for(const id of ['updatePrompt','removeForm','fanPreview','saveForm','directory','ordering','options'])if(el(id).open){el(id).close();return true}
+ for(const id of ['datePicker','updatePrompt','removeForm','fanPreview','saveForm','directory','ordering','options'])if(el(id).open){el(id).close();return true}
  if(state.detail||state.search){history.back();return true}
- if(state.tab==='timeline'&&el('calendar').contentWindow.calendarBack?.())return true;
+ if(state.tab==='timeline'&&calendar.contentDocument?.defaultView?.calendarBack?.())return true;
  if(state.tab!=='shelf'){state.tab='shelf';render();return true}return false;
 };
 

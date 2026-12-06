@@ -1,26 +1,28 @@
 plugins { id 'com.android.application' version '8.11.1' }
+def stagedAssets = providers.environmentVariable('NSVAULT_ANDROID_ASSETS').orNull
 android {
     namespace 'app.nsvault.android'
     compileSdk 36
     defaultConfig {
-        applicationId 'app.nsvault.android.preview'
+        applicationId providers.environmentVariable('NSVAULT_ANDROID_APP_ID').getOrElse('app.nsvault.android.preview')
         manifestPlaceholders = [vaultAppLabel: 'NS Vault']
         minSdk 28
         targetSdk 35
-        versionCode 10
-        versionName '0.4.0'
+        versionCode 11
+        versionName '0.5.0'
     }
     sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("generated/syncLibs"))
     packaging.jniLibs.useLegacyPackaging = true
     packaging.jniLibs.keepDebugSymbols += ["**/libvaultsync.so"]
     buildFeatures { buildConfig true }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/vaultAssets'))
+    if (stagedAssets) sourceSets.main.assets.setSrcDirs([stagedAssets])
+    else sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/vaultAssets'))
 }
 def prepare = tasks.register('prepareVaultAssets', Exec) {
     workingDir rootDir.parentFile
     commandLine 'python3', 'android/tools/assets.py'
 }
-tasks.named('preBuild') { dependsOn prepare }
+if (!stagedAssets) tasks.named('preBuild') { dependsOn prepare }
 
 def buildSync = tasks.register('buildVaultSync', Exec) {
     workingDir rootDir.parentFile

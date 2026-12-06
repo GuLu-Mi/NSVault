@@ -1,7 +1,7 @@
 // Locate the card through the shelf's own hit test. Android scrolls a native rail
 // beneath its visual stack, so the pointer's DOM target there is a scroll tile.
 export function bindCardGloss(surface, hitTest, {touch = false} = {}) {
-  let lit, press, skipClick = false;
+  let lit, press, holdTimer, skipClick = false;
   const holdMs = 240;
   function clear() {
     lit?.classList.remove('gloss-lit');
@@ -27,21 +27,33 @@ export function bindCardGloss(surface, hitTest, {touch = false} = {}) {
     face.classList.add('gloss-lit');
     lit = face;
   }
+  function holdMove(event) {
+    if (press?.inspecting && event.touches.length === 1 && event.cancelable) event.preventDefault();
+  }
+  function endHold() {
+    clearTimeout(holdTimer);
+    surface.removeEventListener('touchmove', holdMove);
+  }
   function finish(event) {
     if (press && event.pointerId === press.id) {
       skipClick = press.inspecting || performance.now() - press.start >= holdMs;
-      press = null;
+      endHold();press = null;
     }
     clear();
   }
   surface.addEventListener('pointerdown', event => {
-    skipClick = false;
+    endHold();skipClick = false;
     if (!event.isPrimary) { press = null; clear(); return; }
     if (!touch || event.pointerType === 'mouse') { clear(); return; }
     const face = hitTest(event);
     if (!face) return;
     press = {id:event.pointerId, face, start:performance.now(), x:event.clientX, y:event.clientY, inspecting:false};
-    illuminate(face, event, true);
+    holdTimer = setTimeout(() => {
+      if (!press) return;
+      press.inspecting = true;
+      surface.addEventListener('touchmove', holdMove, {passive:false});
+      illuminate(face,event,true);
+    },holdMs);
   }, {passive:true});
   surface.addEventListener('pointermove', event => {
     if (event.pointerType === 'mouse') {
@@ -51,17 +63,11 @@ export function bindCardGloss(surface, hitTest, {touch = false} = {}) {
     if (!press || press.id !== event.pointerId) return;
     const distance = Math.hypot(event.clientX - press.x, event.clientY - press.y);
     if (distance > 8 && !press.inspecting && performance.now() - press.start < holdMs) {
-      press = null; clear(); return;
+      endHold();press = null; clear(); return;
     }
-    illuminate(press.face, event, true);
+    if(press.inspecting)illuminate(press.face, event, true);
   }, {passive:true});
   if (touch) {
-    surface.addEventListener('touchmove', event => {
-      if (press && event.touches.length === 1 && event.cancelable && performance.now() - press.start >= holdMs) {
-        press.inspecting = true;
-        event.preventDefault();
-      }
-    }, {passive:false});
     surface.addEventListener('contextmenu', event => { if (press) event.preventDefault(); });
     surface.addEventListener('click', event => {
       if (skipClick && event.detail) { skipClick=false; event.preventDefault(); event.stopImmediatePropagation(); }

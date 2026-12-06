@@ -9,6 +9,8 @@
 :root[data-theme=dark] #timeline {--time-past:#72d3ac; --time-future:#f6ad67; --time-grid:#3d4140}
 .timeline-heading,#timeControls,#timeSelection,.time-summary,.time-mini {display:flex;align-items:center;gap:12px}
 .timeline-heading,#timeControls {justify-content:space-between;flex-wrap:wrap}
+.timeline-page-title {display:flex;align-items:center;gap:9px}
+#timelineBack {display:grid;place-items:center;width:36px;height:26px;padding:0}
 .timeline-heading > .actions {min-width:0;flex-wrap:wrap}
 #timelineGen {align-self:center}
 #timelineGen button {padding:3px 12px;border-radius:5px;font-size:13px;min-width:42px}

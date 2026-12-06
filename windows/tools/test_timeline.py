@@ -142,7 +142,7 @@ def check_timeline(page):
     page.locator("#timelineBack").click()
     expect(page.locator("main")).to_be_visible()
     page.locator("#wishTab").click()
-    expect(page.locator("#list button").filter(has_text="旷野之息")).to_have_count(2)
+    expect(page.locator("#wishList button").filter(has_text="旷野之息")).to_have_count(2)
     print(f"Verified 4,600 dated editions, {count} virtual search matches, grouped launch day, stable axis, gestures, region filters, 3D entry and HK/TW wishes.")
 
 

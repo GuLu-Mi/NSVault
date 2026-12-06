@@ -211,6 +211,9 @@ func (a *albumStore) list(game string) []mediaItem {
 	return result
 }
 func (e *engine) importOriginal(i mediaItem, r io.Reader, migrating bool) (*mediaMessage, error) {
+	return e.copyOriginal(i, r, migrating, false)
+}
+func (e *engine) copyOriginal(i mediaItem, r io.Reader, migrating, lockCommit bool) (*mediaMessage, error) {
 	f, err := os.CreateTemp(e.album.dir, "import-*")
 	if err != nil {
 		return nil, err
@@ -224,6 +227,10 @@ func (e *engine) importOriginal(i mediaItem, r io.Reader, migrating bool) (*medi
 	}
 	if closeErr != nil {
 		return nil, closeErr
+	}
+	if lockCommit {
+		e.Lock()
+		defer e.Unlock()
 	}
 	return e.adoptOriginal(i, f.Name(), hex.EncodeToString(h.Sum(nil)), size, migrating)
 }
@@ -445,7 +452,7 @@ func (e *engine) localMedia(q request) (*mediaMessage, error) {
 			return &mediaMessage{}, a.put(i)
 		}
 		if m.Op == "path" {
-			return &mediaMessage{Path: a.path(i.Hash)}, nil
+			return &mediaMessage{Path: a.path(i.Hash), Item: &i}, nil
 		}
 		return e.mediaRequest(&mediaMessage{Op: "read", Item: &i, Offset: m.Offset}, "")
 	}

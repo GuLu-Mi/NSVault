@@ -8,16 +8,44 @@ const wishKey = item => JSON.stringify([item.release,item.region||'',physicalEdi
 function check(ok) {
   if (!ok) throw new Error('文件中有无法识别的收藏记录，请检查备份文件。');
 }
-// Keep the original instant (including seconds and DST offset) when only other fields change.
-export function editAddedTime(input, initial){
-  const date = new Date(initial ?? NaN);
-  const local = Number.isFinite(date.getTime())
-    ? new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16) : '';
-  input.value = local;
-  return () => input.value === local ? initial ?? null : input.value ? new Date(input.value).getTime() : null;
+const distributionOrder = ['JPN','USA','EUR','CHT','KOR','ASI','AUS','CHN'];
+export function packagingNames(release,original,region) {
+  const market=['HK','TW'].includes(region)?'CHT':region;
+  const names=(release.physicalEditions || []).filter(edition=>!region || edition.markets?.includes(market)).map(edition=>edition.name);
+  const presentations=region?[release.regional?.[region]]:Object.values(release.regional||{});
+  for(const entry of presentations){
+    if(entry?.package && !names.includes(entry.package))names.push(entry.package);
+  }
+  if(original?.physicalEdition && original.release===release.id && (!region || original.region===region)
+     && !names.includes(original.physicalEdition))names.push(original.physicalEdition);
+  return names;
 }
-export function displayAddedTime(value,language){
-  return value == null ? '' : new Date(value).toLocaleString(language,{dateStyle:'medium',timeStyle:'short'});
+export function releaseMarkets(edition, savedRegion) {
+  const available = distributionOrder.filter(market => edition.custom ||
+    Object.hasOwn(edition.variants,market) || Object.hasOwn(edition.dates,market) ||
+    edition.physicalEditions?.some(item=>item.markets?.includes(market)));
+  if (savedRegion && !available.includes(savedRegion)) available.push(savedRegion);
+  return available;
+}
+export function releaseTimestamp(edition, region) {
+  const dates = edition.dates;
+  const day = region ? dates[region] : distributionOrder.map(market => dates[market]).find(Boolean);
+  return day ? Date.parse(day) : null;
+}
+// New dates use UTC midnight. Older records keep their original local calendar day and instant.
+function storedDay(value) {
+  if (value == null) return '';
+  const date = new Date(value);
+  if (value % 86400000) date.setTime(value - date.getTimezoneOffset()*60000);
+  return date.toISOString().slice(0,10);
+}
+export function editAddedTime(input, initial) {
+  const day = storedDay(initial);
+  input.value = day;
+  return () => input.value === day ? initial ?? null : input.value ? Date.parse(input.value) : null;
+}
+export function displayAddedTime(value,language) {
+  return value == null ? '' : new Date(storedDay(value)).toLocaleDateString(language,{dateStyle:'medium',timeZone:'UTC'});
 }
 export function money(value, currency) {
   if (!currencies.includes(currency)) throw new Error('请选择币种');
@@ -31,6 +59,10 @@ function amount(value,fallback) {
   money(n,currency);
   return {currency,cents:Math.round(Number(n)*100)};
 }
+export function copyWear(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : 0;
+}
+
 export function exportBackup(records) {
   const rows=[], wishes=[];
   for (const entry of records) {
@@ -48,6 +80,8 @@ export function exportBackup(records) {
       rows.push({...base,...amount(entry.paid,entry.currency||'CNY'),paidUnrecorded:!entry.paid,
         targetPrice:entry.target?amount(entry.target):null,printedCode:entry.printedCode||null,
         addedAt:entry.addedAt==null?null:(entry.addedAt-cocoaEpoch)/1000,
+        ...(entry.createdAt==null?{}:{createdAt:(entry.createdAt-cocoaEpoch)/1000}),
+        ...(entry.wear==null?{}:{wear:copyWear(entry.wear)}),
         note:entry.note||'',source:entry.source||'',acquired:entry.acquired||''});
     }
   }
@@ -81,11 +115,13 @@ export function importBackup(doc,catalog){
       if(value.targetCents!=null) record.target=readMoney(value.targetCents,currency);
     }else{
       record.paid=readMoney(value.cents,currency);
+      if(value.wear!=null)record.wear=copyWear(value.wear);
       if(value.paidUnrecorded===true&&value.cents===0) record.paid=null;
       for(const key of ['acquired','source','note','printedCode']){
         check(value[key]==null||typeof value[key]==='string');record[key]=value[key]||'';
       }
       if(value.addedAt!=null){check(Number.isFinite(value.addedAt));record.addedAt=cocoaEpoch+1000*value.addedAt}
+      if(value.createdAt!=null){check(Number.isFinite(value.createdAt));record.createdAt=cocoaEpoch+1000*value.createdAt}
       if(value.targetPrice!=null) record.target=readMoney(value.targetPrice.cents,value.targetPrice.currency);
     }
     return record;

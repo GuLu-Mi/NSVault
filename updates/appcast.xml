@@ -5,6 +5,13 @@
     <link>https://github.com/GuLu-Mi/NSVault/releases</link>
     <description>Stable macOS updates for NS Vault</description>
     <item>
+      <title>NS Vault 0.5.0</title>
+      <sparkle:version>63</sparkle:version>
+      <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/GuLu-Mi/NSVault/releases/download/v0.5.0/NSVault-macOS-0.5.0-arm64.zip" type="application/octet-stream" length="520727727" sparkle:edSignature="KOzQxYhs2khhmDDUEGzF7WiOU50bJ7deAPTK0pIAUB6rwMiFIWjolCSI0yFwHGab1RD7f3AIFzJ/0sLI+pJmAg==" />
+    </item>
+    <item>
       <title>NS Vault 0.4.0</title>
       <sparkle:version>62</sparkle:version>
       <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>

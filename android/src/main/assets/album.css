@@ -29,6 +29,10 @@
 .post-cover img:not([src]) {visibility:hidden}
 .post-cover .media-icon {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:48px;height:48px;border-radius:50%;color:white;background:#202122bc}
 .album-stage video {object-fit:contain;background:#141414}
+.album-import {display:grid;gap:6px;margin:10px 0;color:var(--muted)}
+.album-import progress {width:100%;height:7px;accent-color:var(--active)}
+.album-import[hidden]{display:none}
+.album-loading {position:absolute;inset:auto 0 8px;margin:auto;width:max-content;max-width:90%;padding:4px 10px;border-radius:8px;background:#151515;color:white;font-size:12px}
 #gameAlbum .album-filename {max-width:100%;padding:7px 0;border:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent;color:var(--muted);font-size:.82rem;text-align:start}
 #gameAlbum [role=status]:not(:empty) {display:block;margin-top:8px;color:var(--muted)}
 html:root dialog#albumViewer {
@@ -42,6 +46,7 @@ html:root dialog#albumViewer {
 .album-viewer-bar strong {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:.9rem;font-weight:550}
 .album-return,.album-more summary,.album-more button {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:0;border-radius:8px;cursor:pointer;font:inherit}
 .album-return {justify-self:start;gap:2px;padding:0 6px;background:transparent;color:inherit;font-size:.94rem}
+html:root .album-viewer-bar:focus {outline:none}
 .album-more {position:relative;justify-self:end}
 .album-more summary {width:44px;list-style:none;background:transparent;color:inherit}
 .album-more summary::-webkit-details-marker {display:none}

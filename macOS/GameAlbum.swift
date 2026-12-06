@@ -120,11 +120,15 @@ struct GameAlbum: View {
           loaded.append(AlbumItem(id: hash, name: name, date: date, video: mime.hasPrefix("video/"), url: url))
         }
         if loadID == current {items = loaded}
-      } catch {if loadID == current {self.error = "相册读写失败"}}
+      } catch {
+        VaultDiagnostics.record(.albumPreview, .failed)
+        if loadID == current {self.error = "相册读写失败"}
+      }
     }
   }
   private func add(_ urls: [URL]) {
     let key = gameKey
+    let started = ProcessInfo.processInfo.systemUptime
     importing = true
     Task {
       var failed = false
@@ -140,6 +144,8 @@ struct GameAlbum: View {
         } catch {failed = true}
       }
       importing = false;reload()
+      VaultDiagnostics.record(.albumImport, failed ? .failed : .ok, count: urls.count,
+                              elapsedMs: Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
       if failed {error = "部分素材无法导入，请检查格式或存储空间。"}
     }
   }

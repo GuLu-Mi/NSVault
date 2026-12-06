@@ -9,8 +9,9 @@ final class CartridgeModel {
   private let halfDepth: CGFloat = 0.165
   private let corner: CGFloat = 0.245
 
-  init(generation: Int) {
+  init(generation: Int, greenPCB: Bool = false) {
     let red = generation == 2
+    let greenBoard = generation == 1 && greenPCB
     let resin = Self.material(red ? NSColor(srgbRed: 0.78, green: 0.12, blue: 0.135, alpha: 1)
                                   : NSColor(white: 0.19, alpha: 1), gloss: 0.14)
     let shadow = Self.material(red ? NSColor(srgbRed: 0.37, green: 0.038, blue: 0.071, alpha: 1)
@@ -133,9 +134,13 @@ final class CartridgeModel {
         stroke.position.y = 0.58
       }
     }
-    let substrate = Self.material(NSColor(srgbRed: 0.084, green: 0.13, blue: 0.12, alpha: 1), gloss: 0.09)
-    let pcb = add(rounded(1.76, 1.42, radius: 0.025), depth: 0.034, at: 0.045, material: substrate, to: rear)
-    pcb.position.y = -0.71
+    let substrate = Self.material(greenBoard
+      ? NSColor(srgbRed: 0.26, green: 0.17, blue: 0.10, alpha: 1)
+      : NSColor(srgbRed: 0.084, green: 0.13, blue: 0.12, alpha: 1), gloss: 0.09)
+    let pcb = add(rounded(1.76, greenBoard ? 1.62 : 1.42, radius: 0.025), depth: 0.034, at: 0.045, material: substrate, to: rear)
+    pcb.name = "PCB"
+    pcb.position.y = greenBoard ? -0.62 : -0.71
+    if greenBoard { addGreenMask(to: rear, slots: slots) }
     let gold = Self.material(NSColor(srgbRed: 0.85, green: 0.65, blue: 0.30, alpha: 1), gloss: 0.82)
     gold.diffuse.contents = Self.contactFinish()
     // The wider end slot has three lanes. Some pads are split by a strip of substrate.
@@ -168,6 +173,45 @@ final class CartridgeModel {
         }
       }
     }
+  }
+
+  private func addGreenMask(to rear: SCNNode, slots: [(CGFloat, CGFloat)]) {
+    let mask = Self.material(NSColor(srgbRed: 0.28, green: 0.46, blue: 0.33, alpha: 1), gloss: 0.07)
+    let trace = Self.material(NSColor(srgbRed: 0.56, green: 0.64, blue: 0.41, alpha: 1), gloss: 0.14)
+    let marker = Self.material(NSColor(srgbRed: 0.76, green: 0.58, blue: 0.31, alpha: 1), gloss: 0.25)
+    for (name, size, center) in [("Green solder mask", CGFloat(0.40), CGFloat(-0.026)),
+                                  ("Green board edge", 0.04, -1.405)] {
+      let board = add(rounded(1.72, size, radius: 0.015), depth: 0.001, at: 0.064, material: mask, to: rear)
+      board.position.y = center
+      board.name = name
+    }
+
+    // Each route narrows as it meets the top of a gold contact.
+    let routes: [[CGFloat?]] = [
+      [nil, 0.054], [0.03, -0.012], [-0.022, 0.012], [0.005, -0.041], [-0.035, nil, 0.026]
+    ]
+    for (slot, offsets) in zip(slots, routes) {
+      let pitch = (slot.1 - slot.0) / CGFloat(offsets.count)
+      for (lane, offset) in offsets.enumerated() {
+        guard let offset else { continue }
+        let x = slot.0 + (CGFloat(lane) + 0.5) * pitch
+        let side = min(slot.1 - 0.022, max(slot.0 + 0.021, x + offset))
+        let points = [CGPoint(x: side, y: 0.165), CGPoint(x: side, y: -0.082),
+                      CGPoint(x: x, y: -0.175), CGPoint(x: x, y: -0.222)]
+        let route = NSBezierPath()
+        route.move(to: CGPoint(x: points[0].x - 0.005, y: points[0].y))
+        for point in points.dropFirst() { route.line(to: CGPoint(x: point.x - 0.005, y: point.y)) }
+        for point in points.reversed() { route.line(to: CGPoint(x: point.x + 0.005, y: point.y)) }
+        route.close()
+        add(route, depth: 0.001, at: 0.066, material: trace, to: rear).name = "PCB trace"
+      }
+    }
+    let triangle = NSBezierPath()
+    triangle.move(to: CGPoint(x: -0.825, y: -0.114))
+    triangle.line(to: CGPoint(x: -0.757, y: -0.114))
+    triangle.line(to: CGPoint(x: -0.791, y: -0.172))
+    triangle.close()
+    add(triangle, depth: 0.001, at: 0.066, material: marker, to: rear).name = "PCB pin marker"
   }
 
   func setArtwork(_ art: CardArtwork) {

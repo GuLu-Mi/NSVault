@@ -7,13 +7,14 @@ final class ShelfSounds {
   enum Cue: String, CaseIterable {
     case browse = "shelf-step", open = "open-card", close = "close-card"
 
-    var selectionLabel: String {
+    var title: String {
       switch self {
-      case .browse: return "切换卡带…"
-      case .open: return "打开详情…"
-      case .close: return "关闭详情…"
+      case .browse: return "切换卡带"
+      case .open: return "打开详情"
+      case .close: return "关闭详情"
       }
     }
+    var selectionLabel: String { title + "…" }
     var bookmarkKey: String { "audioBookmark." + rawValue }
   }
 
@@ -41,6 +42,13 @@ final class ShelfSounds {
     UserDefaults.standard.set(bookmark, forKey: cue.bookmarkKey)
     players[cue]?.stop()
     players[cue] = player
+  }
+
+  func customFilename(for cue: Cue) -> String? {
+    guard UserDefaults.standard.data(forKey: cue.bookmarkKey) != nil,
+          let url = players[cue]?.url,
+          url != Bundle.main.url(forResource: cue.rawValue, withExtension: "wav", subdirectory: "Sounds") else { return nil }
+    return url.lastPathComponent
   }
 
   func restoreBuiltIns() {

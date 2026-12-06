@@ -15,7 +15,7 @@ header,.top,.section,.bar,.week,.search,.item,.filters{display:flex;gap:8px;alig
 }
 .month-pages{position:relative;overflow:hidden}.month-pages .departing{position:absolute;inset:0 0 auto;pointer-events:none}
 #monthPanel{touch-action:pan-y pinch-zoom}
-.top{float:right}.search{clear:both}main{padding-top:12px}h1{margin-top:4px}.item vault-face{width:28px;height:40px;object-fit:contain;flex-shrink:0}.item>div{flex:1;min-width:0}.item{content-visibility:auto;contain-intrinsic-size:auto 58px}
+.top{float:right}.search{clear:both}main{padding-top:12px}h1{margin-top:4px}.item vault-face{width:28px;height:40px;object-fit:contain;flex-shrink:0}.item>div{flex:1;min-width:0}
 html.dark{color-scheme:dark}.dark :is(body,main,.panel,.search,.filters select,.quiet,dialog,#oneDay .section){background:#202b25;color:#dae6de}.dark :is(.d1,.d2,.d3,.months button,.today,.picked){color:#173a2c}.dark .days .on{color:white}</style><link rel="stylesheet" href="appearance.css">
 <main><div class="top"><header hidden class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="7" y="3" width="12" height="17" rx="3"/><path d="M4 7v12a4 4 0 0 0 4 4M10 6h6m-5 10h4"/></svg></span>NS Vault</header><button class="today" id="todayBtn">回到今天</button></div>
 <h1>发售时间线</h1><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="q" type="search" aria-label="搜索卡带" placeholder="搜索游戏、别名或卡号"></label>
@@ -29,6 +29,7 @@ html.dark{color-scheme:dark}.dark :is(body,main,.panel,.search,.filters select,.
 import {t,language,gameTitle,localize} from './locale.js';
 import {styleSelect,dismissChoices} from './choices.js';
 import {faceElement} from './card-face.js';
+import {ranked,searchEntry} from './catalog-search.js';
 localize();
 const calendarDate=(date,options)=>new Intl.DateTimeFormat(language,options).format(new Date(date+'T12:00:00'));
 document.querySelectorAll('.week span').forEach((span,i)=>span.textContent=calendarDate('2024-01-0'+(i+1),{weekday:'narrow'}));
@@ -44,7 +45,6 @@ const from=years[0]+'-01',to=years.at(-1)+'-12';
 let activeDay=today,month,byDay,byMonth,byYear,filtered,selection='',pageSize=30;
 for(const [code,name] of Object.entries(regions))$('region').add(new Option(t(name),code));
 styleSelect($('gen'),t('世代'));styleSelect($('region'),t('发售地区'));
-const {ranked,searchEntry}=await import('./catalog-search.js');
 const lookup=new Map(releases.map(r=>[r.id,searchEntry(r,gameTitle(r))]));
 function btn(label,fn,cls=''){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;return b}
 function line(text){const p=document.createElement('p');p.textContent=text;p.className='note';return p}
@@ -169,4 +169,5 @@ $('q').oninput=()=>{pageSize=30;drawSearch()};$('more').onclick=()=>{pageSize+=3
 $('gen').onchange=$('region').onchange=()=>{build();selection='';pageSize=30;draw()};
 window.calendarBack=()=>{if(dismissChoices())return true;if($('picker').open){$('picker').close();return true}if($('q').value){$('q').value='';drawSearch();return true}return false};
 window.refreshCovers=draw;build();pickDay(today);
+parent.timelineReady?.(document);
 </script></html>

@@ -1,5 +1,42 @@
 import SwiftUI
 
+enum CartridgeThumbnailSize {
+  static let listHeight: CGFloat = 54
+
+  static func width(forHeight height: CGFloat) -> CGFloat { height * 21 / 31 }
+
+  static func fit(in slot: CGRect) -> CGRect {
+    let height = min(slot.height, slot.width * 31 / 21)
+    let width = width(forHeight: height)
+    return CGRect(x: slot.midX - width / 2, y: slot.midY - height / 2, width: width, height: height)
+  }
+}
+
+struct CartridgeThumbnail: View {
+  let artwork: CardArtwork
+  var height = CartridgeThumbnailSize.listHeight
+  @State private var image: NSImage?
+  @State private var job: Operation?
+
+  var body: some View {
+    Group {
+      if let image { Image(nsImage: image).resizable().interpolation(.high) }
+      else { Color.clear }
+    }
+    .frame(width: CartridgeThumbnailSize.width(forHeight: height), height: height)
+    .accessibilityHidden(true)
+    .onAppear { load(artwork) }
+    .onChange(of: artwork, perform: load)
+    .onDisappear { job?.cancel() }
+  }
+
+  private func load(_ art: CardArtwork) {
+    job?.cancel()
+    image = nil
+    job = ShelfImages.loadThumbnail(art) { image = $0 }
+  }
+}
+
 // Keep WebP decoding and label composition off the event loop. Only the assignment
 // to a visible AppKit view or Core Animation layer happens on the main thread.
 enum ShelfImages {

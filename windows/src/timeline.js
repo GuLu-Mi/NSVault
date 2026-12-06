@@ -30,6 +30,13 @@ function localToday() {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / dayMillis;
 }
 
+// Match macOS when the same generation launches in multiple markets on one day.
+export function compareReleaseDates(a, b) {
+  return a.date.localeCompare(b.date) ||
+    Number(b.market === 'JPN') - Number(a.market === 'JPN') ||
+    a.market.localeCompare(b.market);
+}
+
 // A regional date is one physical generation/market pair. For simultaneous launches
 // in the combined view, use the same Japan-first tie break as the desktop catalog.
 function calendar() {
@@ -42,8 +49,7 @@ function calendar() {
       if (!Number.isFinite(event.day)) continue;
       if (!markets.has(market)) markets.set(market, []);
       markets.get(market).push(event);
-      if (!earliest || date < earliest.date || (date === earliest.date &&
-        (market === 'JPN' || (earliest.market !== 'JPN' && market < earliest.market)))) earliest = event;
+      if (!earliest || compareReleaseDates(event, earliest) < 0) earliest = event;
       first = Math.min(first, event.day);
       last = Math.max(last, event.day);
     }
@@ -554,13 +560,11 @@ export function setupTimeline({detail, spec, onToggle}) {
   });
   function toggle(open) {
     const back = get('timelineBack');
-    back.hidden = !open;
     get('timelineOpen').hidden = open;
-    document.querySelector('.toolbar .brand').hidden = open;
     if (open) {
       const destination = document.querySelector('#shelfTab[aria-current], #wishTab[aria-current]').textContent;
-      back.querySelector('span').textContent = destination;
-      back.setAttribute('aria-label', t('返回') + ' · ' + destination);
+      back.title = t('返回') + ' · ' + destination;
+      back.setAttribute('aria-label', back.title);
     }
     page.hidden = !open; onToggle(open);
     if (open) {

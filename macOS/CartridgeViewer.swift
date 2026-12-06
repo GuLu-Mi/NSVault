@@ -5,27 +5,41 @@ struct CartridgeViewer: NSViewRepresentable {
   let generation: Int
   let artwork: CardArtwork
   let title: String
+  let number: String?
+  private struct BoardSample: Decodable { let front: String }
+  private static let greenBoards: Set<String> = {
+    guard let url = Bundle.main.url(forResource: "green-pcb", withExtension: "json", subdirectory: "Catalog"),
+          let data = try? Data(contentsOf: url),
+          let samples = try? JSONDecoder().decode([BoardSample].self, from: data) else { return [] }
+    return Set(samples.map(\.front))
+  }()
+
+  private var greenPCB: Bool { generation == 1 && number.map(Self.greenBoards.contains) == true }
 
   func makeNSView(context: Context) -> CartridgeSceneView {
-    CartridgeSceneView(generation: generation)
+    CartridgeSceneView(generation: generation, greenPCB: greenPCB)
   }
 
   func updateNSView(_ view: CartridgeSceneView, context: Context) {
-    view.display(artwork, title: title)
+    view.display(artwork, title: title, greenPCB: greenPCB)
   }
 }
 
 final class CartridgeSceneView: SCNView {
-  private let card: CartridgeModel
+  private var card: CartridgeModel
+  private let generation: Int
+  private var greenPCB: Bool
   private let tilt = SCNNode()
   private var artwork: CardArtwork?
-  private var tracking: NSTrackingArea?
   private var lastPoint: CGPoint?
   private var pose = SCNVector3Zero
+  private var didRotate = false
   private let pitchLimit: CGFloat = 1.32
 
-  init(generation: Int) {
-    card = CartridgeModel(generation: generation)
+  init(generation: Int, greenPCB: Bool) {
+    self.generation = generation
+    self.greenPCB = greenPCB
+    card = CartridgeModel(generation: generation, greenPCB: greenPCB)
     super.init(frame: .zero, options: nil)
     scene = SCNScene()
     scene?.background.contents = NSColor.clear
@@ -59,7 +73,14 @@ final class CartridgeSceneView: SCNView {
 
   required init?(coder: NSCoder) { nil }
 
-  func display(_ value: CardArtwork, title: String) {
+  func display(_ value: CardArtwork, title: String, greenPCB: Bool) {
+    if self.greenPCB != greenPCB {
+      self.greenPCB = greenPCB
+      card.node.removeFromParentNode()
+      card = CartridgeModel(generation: generation, greenPCB: greenPCB)
+      tilt.addChildNode(card.node)
+      artwork = nil
+    }
     if artwork != value {
       card.setArtwork(value)
       artwork = value
@@ -81,32 +102,19 @@ final class CartridgeSceneView: SCNView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     lastPoint = nil
-    window?.acceptsMouseMovedEvents = true
   }
 
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
-                              owner: self, userInfo: nil)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  // Re-entering the stage starts a fresh movement without changing the angle left on screen.
-  override func mouseEntered(with event: NSEvent) { lastPoint = convert(event.locationInWindow, from: nil) }
-  override func mouseExited(with event: NSEvent) { lastPoint = nil }
-  override func mouseMoved(with event: NSEvent) {
+  override func mouseDragged(with event: NSEvent) {
+    guard let lastPoint else { return }
     let point = convert(event.locationInWindow, from: nil)
-    guard bounds.contains(point) else { lastPoint = nil; return }
-    if let lastPoint {
-      let sensitivity = CGFloat.pi / max(1, bounds.width * 0.48)
-      rotate(yaw: (point.x - lastPoint.x) * sensitivity,
-             pitch: -(point.y - lastPoint.y) * sensitivity * 0.52)
-    }
-    lastPoint = point
+    guard bounds.contains(point) else { self.lastPoint = nil; return }
+    let sensitivity = CGFloat.pi / max(1, bounds.width * 0.48)
+    rotate(yaw: (point.x - lastPoint.x) * sensitivity,
+           pitch: -(point.y - lastPoint.y) * sensitivity * 0.52)
+    self.lastPoint = point
   }
-  override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
+
+  override func mouseUp(with event: NSEvent) { lastPoint = nil }
   override func scrollWheel(with event: NSEvent) {
     guard event.momentumPhase.isEmpty else { return }
     let step = event.hasPreciseScrollingDeltas ? 0.012 : 0.22
@@ -130,6 +138,10 @@ final class CartridgeSceneView: SCNView {
   }
 
   private func rotate(yaw: CGFloat, pitch: CGFloat) {
+    if !didRotate, yaw != 0 || pitch != 0 {
+      didRotate = true
+      VaultDiagnostics.record(.detailRotate, .ok)
+    }
     pose.y = (pose.y + yaw).truncatingRemainder(dividingBy: 2 * .pi)
     pose.x = min(pitchLimit, max(-pitchLimit, pose.x + pitch))
     tilt.eulerAngles = SCNVector3(pose.x, 0, 0)

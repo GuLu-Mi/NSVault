@@ -16,15 +16,33 @@ collection.json
 !/assets/sounds/
 !/assets/botwus.webp
 !/assets/botw2.webp
+!/assets/mario.webp
+!/assets/animal.webp
+!/assets/animal2.webp
+!/assets/kart.webp
+!/assets/kong.webp
+!/assets/metroid.webp
+!/assets/totk1.webp
+!/assets/totk2.webp
 !/assets/overlay-botwus.webp
 !/assets/overlay-botw2.webp
+!/assets/overlay-totk1.webp
+!/assets/overlay-totk2.webp
+!/assets/overlay-mario.webp
+!/assets/overlay-animal.webp
+!/assets/overlay-animal2.webp
+!/assets/overlay-kart.webp
+!/assets/overlay-kong.webp
+!/assets/overlay-metroid.webp
 /artwork/
-/catalog/art/
+/catalog/art/*
+!/catalog/art/c2-g-91ac5453293a534d.webp
 /catalog/fan-art/
 /catalog/stamps/
 /catalog/*.json
 !/catalog/games.json
 !/catalog/content-bounds.json
+!/catalog/cover-frames.json
 !/catalog/fan-titles.json
 !/catalog/art-sources.json
 !/catalog/release-dates.json
@@ -33,5 +51,6 @@ collection.json
 
 !/catalog/featured-covers.json
 !/catalog/physical-editions.json
+!/catalog/green-pcb.json
 
 windows/src-tauri/binaries/

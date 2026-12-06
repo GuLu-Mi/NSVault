@@ -64,7 +64,7 @@
 "封面显示" = "Cover layout";
 "平铺" = "Fill";
 "蒙层" = "Soft edges";
-"等比放大，裁去边缘。" = "Fill the label and crop the edges.";
+"等比放大，裁去边缘。" = "Fill the label, cropping the edges.";
 "保留全图，模糊填边。" = "Fit the whole cover with blurred edges.";
 "应用语言" = "App language";
 "文件中有无法识别的收藏记录，请检查备份文件。" = "The file contains unrecognized records. Check the backup file.";
@@ -193,6 +193,7 @@
 "取消配对" = "Unpair";
 "上次同步" = "Last synced";
 "正在同步…" = "Syncing…";
+"请连接 Wi-Fi 或有线局域网，再显示配对码。" = "Connect to Wi-Fi or Ethernet, then show the pairing code.";
 "设备未连接，请确认两端已打开且在同一局域网。" = "Device unavailable. Open both apps on the same local network.";
 "请输入对方显示的局域网地址。" = "Enter the local address shown on the other device.";
 "请检查配对码。" = "Check the pairing code.";
@@ -223,7 +224,7 @@
 
 "从心愿单移除？" = "Remove from wishlist?";
 
-"上架时间" = "Date added";
+"上架时间" = "Release date";
 "自定义卡带" = "Custom cartridge";
 "游戏名称" = "Game title";
 "选择封面" = "Choose cover";
@@ -231,3 +232,20 @@
 "下一步" = "Next";
 "全屏播放" = "Play full screen";
 "退出全屏" = "Exit full screen";
+"包装版本" = "Packaging edition";
+"如限定版、收藏版，普通版可留空" = "e.g. Collector’s Edition. Leave blank for standard.";
+"暂无发行资料" = "Release details unavailable";
+"未选择" = "Not selected";
+
+"确认" = "Confirm";
+"诊断日志" = "Diagnostics";
+"导出诊断日志…" = "Export diagnostics…";
+"无法导出诊断日志" = "Could not export diagnostics";
+"跟随系统" = "System";
+"偏好设置" = "Preferences";
+"切换卡带" = "Switch cartridge";
+"打开详情" = "Open details";
+"关闭详情" = "Close details";
+"内置音效" = "Built-in sound";
+"试听" = "Preview sound";
+"选择文件…" = "Choose File…";

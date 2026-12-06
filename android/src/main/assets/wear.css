@@ -1,0 +1,35 @@
+.detailbody > :first-child {
+  align-self: start;
+}
+
+.wear-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-top: 8px;
+  padding: 9px 13px 2px;
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.wear-preview label {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wear-preview output {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.wear-preview input {
+  accent-color: var(--green);
+  grid-column: 1 / -1;
+  height: 44px;
+  width: 100%;
+  margin: 0;
+  touch-action: pan-y;
+}

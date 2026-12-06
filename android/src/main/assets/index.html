@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>NS Vault</title><link rel="stylesheet" href="generation-filter.css">
 <style>
 :root{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#172925;background:#e9eeea;--green:#155947;--mint:#d9eddf;--line:#dce3dd}
-*{box-sizing:border-box}body{margin:0}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button{background:none;border:0}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid #009f86;outline-offset:-3px}svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}button{touch-action:manipulation}button:disabled{opacity:.32;cursor:default}[hidden]{display:none!important}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button{background:none;border:0}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid #009f86;outline-offset:-3px}svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}button{touch-action:manipulation}button:disabled{opacity:.32;cursor:default}[hidden]{display:none!important}
 #studio{min-height:58px;background:#f9fbf8;border-bottom:1px solid #ced7d0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 3vw;flex-wrap:wrap}
 #studio strong{font-size:14px;font-weight:650}.controls,.seg,.tools,.brand,header,.section,.strip,.sub,.actions,.chips{display:flex;align-items:center;gap:8px}
 .seg{padding:3px;gap:0;border-radius:12px;background:#e6ece7}.seg button{min-height:36px;border-radius:9px;padding:0 13px;font-size:13px;font-weight:600}.seg button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #17352b22;color:#154c3c}
@@ -14,11 +14,15 @@ select,#rot{border:1px solid #cbd7ce;border-radius:10px;padding:5px 9px;backgrou
 .rail{position:absolute;inset:0;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
 .rail::-webkit-scrollbar{display:none}
 .rail:before,.rail:after{content:"";flex:0 0 calc((100% - var(--step))/2)}
+.native-rail .tile{display:grid;place-items:center;background:transparent;border:0}
+.native-rail vault-face{display:block;width:var(--face);aspect-ratio:336/496;pointer-events:none}
+.native-rail vault-face canvas{display:block;width:100%;height:100%}
 .tile{height:100%;flex:0 0 var(--step);min-width:0;padding:0;scroll-snap-align:center}
 #stack{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.face-track{position:absolute;inset:0;will-change:transform}
 .face{position:absolute;left:50%;top:45%;width:var(--face);aspect-ratio:336/496;will-change:transform}
-.face vault-face{display:block;width:100%;height:100%;object-fit:contain}.face vault-face>canvas{-webkit-box-reflect:below 2px linear-gradient(to top,rgba(0,0,0,.19),transparent 28%)}
-.face:before{content:"";position:absolute;inset:.7% .8%;z-index:-1;border-radius:11% / 8%;background:var(--shell,#302f32);transform:translateX(var(--lip,0px))}
+.face vault-face{display:block;width:100%;height:100%;object-fit:contain}.face vault-face>canvas{display:block;width:100%;height:auto}
+.face-edge{position:absolute;inset:.7% .8%;z-index:-1;border-radius:11% / 8%;background:var(--shell,#302f32);}
 
 .caption{padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.caption h2{margin:2px 0;font-size:18px;line-height:1.35}.caption button,.paneBtn{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center}.caption .sub{font-size:11px;color:#395b49;font-weight:680;gap:6px}
 #library{min-width:0}.strip{justify-content:space-between;margin-bottom:7px}.strip h2{font-size:17px;margin:0}.chips{gap:2px}.chips button{font-size:12px;border-radius:12px;min-height:44px;min-width:44px;color:#50685b}.chips button.on{font-weight:bold;color:#10553d;background:linear-gradient(transparent 16%,#dfeee2 16% 84%,transparent 84%)}
@@ -31,42 +35,50 @@ nav{display:flex;justify-content:space-evenly;background:#fbfcf9;border-top:1px 
 /* At rest the 2.14 × 3.12 cm shell projects into a 4.44 cm vertical field.
    The face bitmap adds a 3 px transparent margin on each side. */
 #flat{position:absolute;inset:0;margin:auto;width:48.6cqh;height:70.7cqh;pointer-events:none}
-#flat canvas{display:block;width:100%;height:100%}
+#flat canvas,#flat vault-face{display:block;width:100%;height:100%}
 .model:not(.model-ready)>canvas{visibility:hidden}.model-ready #flat{visibility:hidden}.modelhint{font-size:12px;color:#506457;text-align:center;margin:6px 0}.details h1{font-size:25px;line-height:1.25;margin:4px 0}.details p{margin:8px 0;color:#54665a}.details dl{margin:16px 0 0}.details dl div{border-top:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;gap:12px;font-size:14px}.details dt{color:#52665b}.details dd{margin:0}
 @container window (min-width:600px) and (orientation:portrait){main{max-width:800px;margin:auto;padding:24px}.cardgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}.stage{height:clamp(220px,31cqh,370px)}}
 @container window (min-width:480px) and (orientation:landscape){main{padding:20px 24px}#columns{grid-template-columns:minmax(160px,30%) minmax(0,1fr);align-items:start;gap:20px}#library{grid-area:1/1}#showcase{grid-area:1/2;position:sticky;top:0}.stage{height:clamp(225px,54cqh,490px)}.cardgrid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.detailbody{grid-template-columns:1fr 1fr;align-items:center}.model{height:65cqh}.browselist{max-width:900px;margin-inline:auto}#frame.fold #columns{grid-template-columns:1fr 1fr;gap:34px}.fold #columns{grid-template-columns:1fr 1fr;gap:34px}}
 @container window (orientation:landscape) and (max-height:479px){header{height:44px}main{padding:8px 16px}.section h1{font-size:20px}#columns{margin-top:4px;gap:12px}.strip{flex-wrap:wrap;gap:2px}.strip .chips{gap:0}.stage{height:clamp(100px,calc(100cqh - 207px),240px)}.caption{padding:4px 12px}.cardgrid{grid-template-columns:repeat(auto-fit,minmax(122px,1fr))}.gridcard .well{height:100px}.detailbody{grid-template-columns:1fr 1fr}.model{height:65cqh}nav button{min-height:42px}}
 @media(pointer:coarse),(max-width:700px){#studio{justify-content:center;min-height:42px;padding:2px}#studio strong,.devices{display:none!important}#frame{border-radius:0;box-shadow:none}.seg button{min-height:36px}.controls{gap:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-#space,#frame{width:100%;height:100dvh;border-radius:0;box-shadow:none}#calendar{width:100%;height:100%;border:0}.actions{margin:14px 0;flex-wrap:wrap}.actions button{min-height:44px;background:#d9eddf;border-radius:12px;padding:7px 12px}dialog{border:0;border-radius:16px;color:#213b32;max-width:90vw}#saveForm input,#saveForm select{padding:8px;max-width:50%;border:1px solid #afc5b9;border-radius:8px}
+#space{position:fixed;inset:0}#space,#frame{width:100%;height:100%;border-radius:0;box-shadow:none}#calendar{width:100%;height:100%;border:0}.actions{margin:14px 0;flex-wrap:wrap}.actions button{min-height:44px;background:#d9eddf;border-radius:12px;padding:7px 12px}dialog{border:0;border-radius:16px;color:#213b32;max-width:90vw}#saveForm input,#saveForm select{padding:8px;max-width:50%;border:1px solid #afc5b9;border-radius:8px}
 #app header{padding:0 10px}.tools{gap:0}.tools .icon{font-size:20px}.sheet{width:min(92vw,480px);max-height:86dvh;overflow:auto;padding:18px 20px}.sheet h2{font-size:19px}.sheet>label,.sheet form label{display:grid;gap:4px;margin:9px 0}.sheet input:not([type=checkbox]),.sheet select,.sheet textarea{font:inherit;color:inherit;background:transparent;border:1px solid #a5b4ac;border-radius:8px;padding:8px;min-width:0;width:100%;max-width:100%!important}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}fieldset{border:0;padding:0;margin:0}#gameList{max-height:57dvh;overflow:auto}#gameList button{display:block;width:100%;min-height:46px;text-align:left;border-bottom:1px solid var(--line)}#sortChoices>div{display:flex;align-items:center}#sortChoices button{min-height:44px;min-width:44px}#sortChoices button:first-child{flex:1;text-align:left}#sortChoices .on{color:var(--green);font-weight:bold}#saveError{color:#b02232}.actions button[type=submit]{background:#205943;color:white}.details dd{overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:375px){header .brand{font-size:15px}header .logo{display:none}.fan{padding:0 5px}}
 html.dark{color-scheme:dark;background:#1c2420;color:#dce8de;--line:#415248;--green:#9edad0}
 html.dark :is(body,#app,#frame,header,nav,#detail,.sheet,dialog,.caption,.gridcard,.searchbar){background:#202a25;color:#e1ece4}html.dark .row.on,html.dark .actions button{background:#304a3b;color:#e6efe7}html.dark :is(.copy small,.muted,.details p,.details dt,.modelhint,.chips button){color:#a7beb0}
-.row,.gridcard{content-visibility:auto;contain-intrinsic-size:auto 65px}.more{min-height:44px;color:var(--green)}.caption h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tile img{user-select:none}#sortBtn{min-height:44px}#items .more{grid-column:1/-1}
-</style><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="card-gloss.css"><link rel="stylesheet" href="album.css">
-<div id="space"><div id="frame"><div id="app"><header><div class="brand"><span class="logo" data-icon="cards"></span>NS Vault</div><div class="tools"><button class="fan" id="fan"><i data-icon="palette"></i>同人封面</button><button class="icon" id="searchOpen" aria-label="搜索卡带" data-icon="search"></button><button class="icon" id="add" aria-label="添加卡带">＋</button><button class="icon" id="settingsBtn" aria-label="设置">⚙</button></div></header>
+.more{min-height:44px;color:var(--green)}.caption h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tile img{user-select:none}#sortBtn{min-height:44px}#items .more{grid-column:1/-1}
+</style><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="date-field.css"><link rel="stylesheet" href="card-gloss.css"><link rel="stylesheet" href="album.css"><link rel="stylesheet" href="wear.css">
+<div id="space"><div id="frame"><div id="app"><header><div class="brand"><span class="logo" data-icon="cards"></span>NS Vault</div><div class="tools"><button class="fan" id="fan"><i data-icon="palette"></i>同人封面</button><button class="icon" id="searchOpen" aria-label="搜索卡带" data-icon="search"></button><button class="icon" id="add" aria-label="添加卡带">＋</button><button class="icon" id="settingsBtn" aria-label="设置" data-icon="settings"></button></div></header>
 <div id="pages"><main><div class="section"><h1 id="heading"></h1><small id="count"></small></div>
 <div id="columns"><article id="showcase"><div class="stage" id="stage"><div id="stack" aria-hidden="true"></div><div class="rail" id="rail" aria-label="浏览收藏卡带"></div></div><div class="caption"><div><div id="meta" class="sub"></div><h2 id="featured"></h2></div><button id="showDetail" aria-label="查看卡带详情">卡带详情</button></div></article>
-<section id="library"><div class="strip"><button id="sortBtn" aria-label="排序">排序 ↕</button><h2 id="indexTitle" hidden></h2><div id="filters" class="chips"></div></div><div id="items"></div></section></div>
-<section id="other" class="browselist" hidden></section></main></div><iframe id="calendar" title="发售日历" hidden></iframe><nav id="nav"></nav></div>
-<section id="detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden><div class="detailhead"><button class="back" id="close"><i data-icon="back"></i>返回</button><div id="detailTools" hidden><button class="icon" id="detailMore" aria-expanded="false" aria-controls="detailMenu" aria-label="更多操作"><i data-icon="more"></i></button><div id="detailMenu" hidden></div></div></div><div class="detailbody"><div><div id="model" class="model" tabindex="0" aria-label="可旋转的卡带模型"><div id="flat" aria-hidden="true"></div></div><div id="hint" class="modelhint"></div></div><div class="details"><small id="detailGen"></small><div class="detail-title-row"><h1 id="detailTitle"></h1><button type="button" id="acquireWish" hidden></button></div><p id="english"></p><dl id="fields"></dl><section id="gameAlbum"></section><div class="actions" id="actions"></div></div></div></section>
+<section id="library"><div class="strip"><button id="sortBtn" aria-label="排序">排序</button><h2 id="indexTitle" hidden></h2><div id="filters" class="chips"></div></div><div id="items"></div></section></div>
+<section id="other" class="browselist" hidden></section></main></div>
+<section id="calendarPane" hidden>
+  <iframe id="calendar" title="发售日历"></iframe>
+  <div id="calendarStatus"><p id="calendarMessage" role="status"></p><button type="button" id="calendarRetry" hidden>重试</button></div>
+</section><nav id="nav"></nav></div>
+<section id="detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden><div class="detailhead"><button class="back" id="close"><i data-icon="back"></i>返回</button><div id="detailTools" hidden><button class="icon" id="detailMore" aria-expanded="false" aria-controls="detailMenu" aria-label="更多操作"><i data-icon="more"></i></button><div id="detailMenu" hidden></div></div></div><div class="detailbody"><div><div id="model" class="model" tabindex="0" aria-label="可旋转的卡带模型"><div id="flat" aria-hidden="true"></div></div><div id="hint" class="modelhint"></div>
+<div id="wearPreview" class="wear-preview">
+  <label id="wearLabel" for="wearLevel">磨损度预览</label>
+  <output id="wearPercent" for="wearLevel">0%</output>
+  <input id="wearLevel" type="range" min="0" max="100" step="1" value="0" aria-valuetext="0%" disabled>
+</div></div><div class="details"><small id="detailGen"></small><div class="detail-title-row"><h1 id="detailTitle"></h1><button type="button" id="acquireWish" hidden></button></div><p id="english"></p><dl id="fields"></dl><section id="gameAlbum"></section><div class="actions" id="actions"></div></div></div></section>
 </div></div>
-<dialog id="removeForm" aria-labelledby="removeTitle" aria-describedby="removeName"><h3 id="removeTitle"></h3><p id="removeName"></p><div class="actions"><button id="removeNo" autofocus>取消</button><button id="removeYes">移除</button></div></dialog><dialog id="directory" class="sheet"><div class="section"><h2>添加卡带</h2><button class="icon" data-close>×</button></div>
-<label class="searchbar"><i data-icon="search" aria-hidden="true"></i><input type="search" id="gameQuery" aria-label="搜索卡带" placeholder="搜索游戏名或简称"></label><div class="generation-filter" id="directoryGen" role="group" aria-label="世代"></div><button type="button" class="back" id="customAdd">自定义卡带</button><div id="gameList"></div></dialog>
-<dialog id="saveForm" class="sheet"><form><div class="section"><h2 id="saveTitle"></h2><button type="button" class="icon" data-close>×</button></div><h3 id="saveGame"></h3>
+<dialog id="removeForm" aria-labelledby="removeTitle" aria-describedby="removeName"><h3 id="removeTitle"></h3><p id="removeName"></p><div class="actions"><button id="removeNo" autofocus>取消</button><button id="removeYes">移除</button></div></dialog><dialog id="directory" class="sheet"><div class="section"><h2 tabindex="-1" autofocus>添加卡带</h2><button type="button" class="icon sheet-close" data-icon="close" data-close aria-label="关闭"></button></div>
+<label class="searchbar"><i data-icon="search" aria-hidden="true"></i><input type="search" autocomplete="off" id="gameQuery" aria-label="搜索卡带" placeholder="搜索游戏名或简称"></label><div class="generation-filter" id="directoryGen" role="group" aria-label="世代"></div><button type="button" class="back" id="customAdd">自定义卡带</button><div id="gameList"></div></dialog>
+<dialog id="saveForm" class="sheet"><form><div class="section"><h2 id="saveTitle" tabindex="-1" autofocus></h2><button type="button" class="icon sheet-close" data-icon="close" data-close aria-label="关闭"></button></div><h3 id="saveGame"></h3>
 <div class="pair"><label>卡带世代<select id="edition"></select></label><label>卡带地区<select id="market"></select></label></div>
-<p id="regionalPackage" hidden></p><button type="button" class="choice-trigger" id="previewFan" hidden>预览同人封面</button>
-<label>实体版本<input id="physicalEdition" placeholder="选填，可自行填写"></label><button type="button" class="choice-trigger" id="pickPhysical" hidden>选择已收录的实体版本</button>
+<button type="button" class="choice-trigger" id="previewFan" hidden>预览同人封面</button>
+<label id="packagingField" hidden>包装版本<select id="physicalEdition"></select></label>
 <label>卡带编号<input id="printed" maxlength="40"><datalist id="codes"></datalist></label><button type="button" class="choice-trigger" id="pickCode">选取已收录的卡面编号</button>
 <div class="pair"><label><span id="amountLabel"></span><input id="amount" type="number" min="0" max="9999999.99" placeholder="选填"></label><label>币种<select id="currency"></select></label></div>
-<fieldset id="purchase"><label>上架时间<input id="addedAt" type="datetime-local"></label><label>购买日期<input id="acquired" type="date"></label><label>购买渠道<input id="source"></label><label>备注<textarea id="note" rows="2"></textarea></label></fieldset>
+<fieldset id="purchase"><label>上架时间<input id="addedAt" type="date"></label><label>购买日期<input id="acquired" type="date"></label><label>购买渠道<input id="source"></label><label>备注<textarea id="note" rows="2"></textarea></label></fieldset>
 <p id="saveError" role="alert"></p><div class="actions"><button type="button" id="cancelSave">取消</button><button type="submit">保存</button></div></form></dialog>
-<dialog id="fanPreview" class="sheet"><div class="section"><h2>预览同人封面</h2><button class="icon" data-close>×</button></div><div class="pair"><figure><div id="originalFace"></div><figcaption>原版封面</figcaption></figure><figure><div id="fanFace"></div><figcaption>同人封面</figcaption></figure></div></dialog>
+<dialog id="fanPreview" class="sheet" aria-labelledby="fanPreviewTitle"><div class="section"><h2 id="fanPreviewTitle" tabindex="-1" autofocus>预览同人封面</h2><button type="button" class="icon sheet-close" data-icon="close" data-close aria-label="关闭"></button></div><div class="pair"><figure><div id="originalFace"></div><figcaption>原版封面</figcaption></figure><figure><div id="fanFace"></div><figcaption>同人封面</figcaption></figure></div></dialog>
 <dialog id="notice" class="sheet" aria-labelledby="noticeText"><p id="noticeText"></p><div class="actions"><button id="noticeCancel" type="button">取消</button><button id="noticeOK" type="button">确定</button></div></dialog><dialog id="options" aria-labelledby="prefsTitle">
   <div class="prefs-header">
-    <button id="prefsBack" class="prefs-icon" data-icon="back" aria-label="返回" hidden></button>
-    <h2 id="prefsTitle" tabindex="-1">设置</h2>
+    <h2 id="prefsTitle" tabindex="-1" autofocus>设置</h2>
     <button data-close class="prefs-icon" data-icon="close" aria-label="关闭"></button>
   </div>
   <div class="prefs-body" id="prefsHome">
@@ -80,6 +92,7 @@ html.dark :is(body,#app,#frame,header,nav,#detail,.sheet,dialog,.caption,.gridca
     <h3>偏好设置</h3>
     <div class="prefs-group">
       <button class="prefs-row" id="coverLayout"><i data-icon="cards"></i><span>封面显示</span><small id="coverMode"></small></button>
+      <label class="prefs-row" id="lightShelfRow" hidden><i data-icon="cards"></i><span>轻量横向滚动</span><input id="lightShelf" class="prefs-switch" type="checkbox" role="switch"></label>
       <button class="prefs-row" id="chooseLanguage"><i data-icon="globe"></i><span>语言</span><small id="currentLanguage"></small><i data-icon="arrow"></i></button>
       <label class="prefs-row"><i data-icon="sound"></i><span>操作音效</span><input id="sounds" class="prefs-switch" type="checkbox" role="switch"></label>
     </div>
@@ -91,6 +104,10 @@ html.dark :is(body,#app,#frame,header,nav,#detail,.sheet,dialog,.caption,.gridca
       <button class="prefs-row" id="exportBtn"><i data-icon="export"></i><span>导出收藏备份…</span><i data-icon="arrow"></i></button>
       <button class="prefs-row" id="importBtn"><i data-icon="import"></i><span>导入收藏备份…</span><i data-icon="arrow"></i></button>
     </div>
+    <h3>诊断日志</h3>
+    <div class="prefs-group">
+      <button class="prefs-row" id="exportDiagnostics"><i data-icon="export"></i><span>导出诊断日志…</span><i data-icon="arrow"></i></button>
+    </div>
     <h3>版本</h3>
     <div class="prefs-group"><div class="prefs-row"><span><b id="appVersion">NS Vault</b><small id="updateNote" role="status"></small></span><button type="button" id="checkUpdate">检测更新</button></div>
       <a class="prefs-row project-link" href="https://github.com/GuLu-Mi/NSVault">
@@ -99,5 +116,4 @@ html.dark :is(body,#app,#frame,header,nav,#detail,.sheet,dialog,.caption,.gridca
       </a>
     </div>
   </div>
-  <div class="prefs-body" id="languagePage" hidden><div id="languageChoices" class="prefs-group"></div></div>
-</dialog><dialog class="sheet" id="updatePrompt" aria-labelledby="newTitle"><h2 id="newTitle">发现新版本</h2><p id="promptVersion"></p><div class="actions"><button data-close>稍后</button><button id="installUpdate">更新安装</button></div></dialog><dialog id="ordering" class="sheet"><div class="section"><h2>排序</h2><button class="icon" data-close>×</button></div><div id="sortChoices"></div></dialog><script type="module" src="app.js"></script></html>
+</dialog><dialog class="sheet" id="updatePrompt" aria-labelledby="newTitle"><h2 id="newTitle">发现新版本</h2><p id="promptVersion"></p><div class="actions"><button data-close>稍后</button><button id="installUpdate">更新安装</button></div></dialog><dialog id="ordering" class="sheet" aria-labelledby="orderTitle"><div class="section"><h2 id="orderTitle" tabindex="-1" autofocus>排序</h2><button type="button" class="icon sheet-close" data-icon="close" data-close aria-label="关闭"></button></div><div id="sortChoices"></div></dialog><script type="module" src="app.js"></script></html>

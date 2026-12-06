@@ -6,7 +6,22 @@ struct CopyDetail: View {
   let language: GameTitleLanguage
   let parody: Bool
   let layout: CoverLayout
+  let saveWear: (Int) -> Bool
   let close: () -> Void
+  @State private var wear = 0.0
+  @State private var savedWear = 0
+  @State private var editingWear = false
+
+  private var wearLabel: String {
+    ["zh-Hant": "磨損度", "en": "Wear", "ja": "摩耗度", "ko": "마모도"][language.rawValue] ?? "磨损度"
+  }
+
+  private func commitWear() {
+    let level = Int(wear)
+    guard level != savedWear else { return }
+    if saveWear(level) { savedWear = level }
+    else { wear = Double(savedWear) }
+  }
 
   @Environment(\.colorScheme) private var scheme
   private var isRed: Bool { row.gen == 2 }
@@ -28,7 +43,31 @@ struct CopyDetail: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      CartridgeDetailStage(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title, language: language, number: row.printedCode ?? edition?.label(for: row.region)).id(row.id).frame(width: (size.width * 0.425).rounded())
+      VStack(spacing: 0) {
+        CartridgeDetailStage(generation: row.gen, artwork: row.artwork(parody: parody, layout: layout, language: language), title: title, language: language, number: row.printedCode ?? edition?.label(for: row.region), wearCopyID: row.id, wearLevel: Int(wear))
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Text(wearLabel).font(.callout.weight(.medium))
+            Spacer()
+            Text(wear / 100, format: .percent.precision(.fractionLength(0))).font(.callout.monospacedDigit())
+          }
+          Slider(value: Binding(get: { wear }, set: { wear = $0.rounded() }), in: 0...100, onEditingChanged: { editing in
+            editingWear = editing
+            if !editing { commitWear() }
+          }).accessibilityLabel(wearLabel)
+        }.padding(.horizontal, 21).padding(.vertical, 12)
+      }.id(row.id).frame(width: (size.width * 0.425).rounded())
+        .onAppear {
+          savedWear = row.wear ?? 0
+          wear = Double(savedWear)
+        }
+        .onChange(of: wear) { _ in if !editingWear { commitWear() } }
+        .onChange(of: row.wear) { level in
+          if !editingWear {
+            savedWear = level ?? 0
+            wear = Double(savedWear)
+          }
+        }
       Divider()
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 8) {
@@ -69,7 +108,7 @@ struct CopyDetail: View {
             }.padding(.top, 2).padding(.bottom, 14)
             metadata("目标价", row.targetPrice.map { $0.currency.price($0.cents, in: language) } ?? "", icon: "scope")
             Divider().padding(.vertical, 9)
-            metadata("上架时间", row.addedAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: language.rawValue))) ?? "", icon: "clock")
+            metadata("上架时间", row.addedAt.map { Release.calendarDay($0).formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Locale(identifier: language.rawValue), timeZone: Release.utcCalendar.timeZone)) } ?? "", icon: "clock")
             Divider().padding(.vertical, 9)
             metadata("购买日期", date, icon: "calendar")
             Divider().padding(.vertical, 9)
@@ -123,6 +162,8 @@ struct CartridgeDetailStage: View {
   let title: String
   let language: GameTitleLanguage
   let number: String?
+  var wearCopyID: UUID? = nil
+  var wearLevel = 0
   @Environment(\.colorScheme) private var scheme
   private var isRed: Bool { generation == 2 }
   var body: some View {
@@ -134,7 +175,11 @@ struct CartridgeDetailStage: View {
       RadialGradient(colors: [light, edge], center: UnitPoint(x: 0.45, y: 0.38), startRadius: 18, endRadius: 280)
       Ellipse().fill(.black.opacity(dark ? 0.35 : 0.17)).frame(width: 144, height: 10)
         .blur(radius: 8).offset(y: 155).allowsHitTesting(false)
-      CartridgeViewer(generation: generation, artwork: artwork, title: title)
+      if let wearCopyID {
+        WearModelView(id: wearCopyID, generation: generation, number: number, artwork: artwork, title: title, level: wearLevel)
+      } else {
+        CartridgeViewer(generation: generation, artwork: artwork, title: title, number: number)
+      }
       VStack(alignment: .leading, spacing: 0) {
         Label(language.text("卡带详情"), systemImage: "square.3.layers.3d")
           .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)

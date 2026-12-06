@@ -1,6 +1,5 @@
 import {t} from './desktop-locale.js';
 import {language} from '../../android/src/main/assets/locale.js';
-import {createPicker} from './picker.js';
 import {mediaIcon} from '../../android/src/main/assets/media-icons.js';
 const get=id=>document.getElementById(id);
 const cues={'shelf-step':'切换卡带…','open-card':'打开详情…','close-card':'关闭详情…'};
@@ -39,63 +38,50 @@ export async function play(cue){
   for(const audio of sounds.values())audio.pause();
   const sound=sounds.get(cue);sound.currentTime=0;sound.play().catch(()=>{});
 }
-function settingsNavigation() {
-  const dialog = get('settings');
-  const panel = dialog.querySelector('.settings-body');
-  const sections = [...panel.querySelectorAll(':scope > section:not([hidden])')];
-  const nav = get('settingsNav');
-  let requested;
-
-  function select(section) {
-    for (const button of nav.children) {
-      if (button.dataset.section === section.id) button.setAttribute('aria-current', 'location');
-      else button.removeAttribute('aria-current');
-    }
-  }
-  function jump(section) {
-    requested = section;
-    const heading = section.querySelector('h3');
-    heading.focus({preventScroll:true});
-    heading.scrollIntoView({block:'start'});
-    select(section);
-  }
-  for (const section of sections) {
-    const heading = section.querySelector('h3');
-    heading.tabIndex = -1;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = heading.textContent;
-    button.dataset.section = section.id;
-    button.onclick = () => jump(section);
-    nav.append(button);
-  }
-  select(sections[0]);
-  panel.onscroll = () => {
-    const top = panel.getBoundingClientRect().top + 26;
-    const atBottom = panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1;
-    if (requested) {
-      const rect = requested.getBoundingClientRect();
-      if (rect.bottom > top && (rect.top <= top || atBottom)) return;
-      requested = null;
-    }
-    const active = atBottom ? sections.at(-1) : sections.findLast(section => section.getBoundingClientRect().top <= top);
-    select(active || sections[0]);
-  };
-  get('import').prepend(mediaIcon('importFile'));
-  get('export').prepend(mediaIcon('exportFile'));
-  return jump;
-}
-
 export function preferences(){
-  const jump=settingsNavigation();
+  for(const [id,symbol] of Object.entries({export:'exportFile',import:'importFile',exportDiagnostics:'exportFile'})){
+    get(id).prepend(mediaIcon(symbol));
+    get(id).append(mediaIcon('forward'));
+  }
   const names={'zh-Hans':'简体中文','zh-Hant':'繁體中文',en:'English',ja:'日本語',ko:'한국어'};
-  const displayNames=new Intl.DisplayNames([language],{type:'language'});
-  get('language').textContent=names[language];
-  createPicker(get('settingsChoices'))('language',()=>Object.entries(names).map(([value,label])=>({value,label,detail:displayNames.of(value)})),()=>language,value=>{
-    localStorage.setItem('vault-language',value);
-    sessionStorage.setItem('reopen-settings','1');location.reload();
+  const settings=get('settings'),title=get('settingsTitle'),back=get('settingsBack');
+  const home=get('settingsHome'),languagePage=get('settingsLanguage'),soundPage=get('settingsSounds');
+  const returnToSettings=()=>{
+    languagePage.hidden=soundPage.hidden=back.hidden=true;home.hidden=false;
+    title.textContent=t('设置');
+  };
+  function showSettingsPage(page,heading){
+    home.hidden=true;page.hidden=back.hidden=false;page.scrollTop=0;
+    title.textContent=t(heading);back.focus({preventScroll:true});
+  }
+  back.append(mediaIcon('back'));
+  back.onclick=()=>{
+    const origin=languagePage.hidden?get('soundChoices'):get('language');
+    returnToSettings();origin.focus({preventScroll:true});
+  };
+  settings.addEventListener('cancel',event=>{
+    if(back.hidden)return;
+    event.preventDefault();
+    back.click();
   });
-  if(sessionStorage.getItem('reopen-settings')){sessionStorage.removeItem('reopen-settings');get('settings').showModal();jump(get('settingsLanguage'));get('language').focus({preventScroll:true})}
+  settings.addEventListener('close',returnToSettings);
+  get('language').querySelector('small').textContent=names[language];
+  for(const [id,symbol] of Object.entries({language:'globe',soundChoices:'waveform'})){
+    get(id).prepend(mediaIcon(symbol));get(id).append(mediaIcon('forward'));
+  }
+  get('language').onclick=()=>showSettingsPage(languagePage,'语言');
+  for(const [value,label] of Object.entries(names)){
+    const option=document.createElement('button');
+    option.type='button';option.textContent=label;option.className='setting-row';
+    option.setAttribute('aria-pressed',String(value===language));
+    option.onclick=()=>{
+      if(value===language){back.click();return}
+      localStorage.setItem('vault-language',value);
+      sessionStorage.setItem('reopen-settings','1');location.reload();
+    };
+    get('languageChoices').append(option);
+  }
+  if(sessionStorage.getItem('reopen-settings')){sessionStorage.removeItem('reopen-settings');get('settings').showModal();const control=get('language');control.scrollIntoView({block:'nearest'});control.focus({preventScroll:true})}
   const theme=localStorage.getItem('vault-theme')||'system', options={system:'跟随系统',light:'浅色',dark:'深色'};
   function applyTheme(value){
     document.documentElement.dataset.theme=value;
@@ -117,26 +103,37 @@ export function preferences(){
   const rows=get('cueRows'), error=get('soundError');
   let cue;
   async function refreshFiles(){
+    let hasCustomFiles=false;
     for(const row of rows.children){
       const file=await soundTransaction('readonly',store=>store.get(row.value));
+      hasCustomFiles||=!!file;
       const label=file ? file.name||t('自选音效') : t('内置音效');
-      row.lastElementChild.textContent=label;
-      row.lastElementChild.title=label;
+      const filename=row.querySelector('small');
+      filename.textContent=label;
+      filename.title=label;
     }
+    get('restoreCues').disabled=!hasCustomFiles;
   }
   function showSoundError(){
     error.textContent=t('无法使用这个音频文件。');
     error.hidden=false;
   }
   for(const [key,name] of Object.entries(cues)){
-    const row=document.createElement('button'), value=document.createElement('small');
-    row.type='button';row.value=key;
-    row.append(document.createTextNode(t(name).replace(/(?:…|\.{3})$/, '')),value);
-    row.onclick=()=>{cue=key;fileInput.click()};
+    const row=document.createElement('div'), labels=document.createElement('div'), value=document.createElement('small');
+    row.value=key;row.className='sound-row';
+    const text=t(name).replace(/(?:…|\.{3})$/, '');
+    labels.append(document.createTextNode(text),value);
+    const preview=document.createElement('button'), choose=document.createElement('button');
+    preview.type=choose.type='button';preview.append(mediaIcon('play'));
+    preview.setAttribute('aria-label',t('试听')+' · '+text);preview.title=t('试听');
+    preview.onclick=()=>play(key);
+    choose.textContent=t('选择文件…');choose.setAttribute('aria-label',choose.textContent+' · '+text);
+    choose.onclick=()=>{cue=key;fileInput.click()};
+    row.append(labels,preview,choose);
     rows.append(row);
   }
-  get('soundChoices').ontoggle=()=>{
-    if(get('soundChoices').open)refreshFiles().catch(showSoundError);
+  get('soundChoices').onclick=()=>{
+    showSettingsPage(soundPage,'自选音效');refreshFiles().catch(showSoundError);
   };
   get('restoreCues').onclick=async()=>{
     try{

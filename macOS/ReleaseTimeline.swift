@@ -41,6 +41,36 @@ struct Release: Identifiable, Equatable {
     let symbol = "gamecontroller"
     var entry: CollectionEntryLink { .init(game: gameID, generation: gen, region: market) }
 
+    private static let distributionOrder: [CardRegion] = [.japan, .america, .europe, .hongKongTaiwan, .korea, .asia, .australia, .china]
+    static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }()
+    static func calendarDay(_ stored: Date) -> Date {
+        if utcCalendar.startOfDay(for: stored) == stored { return stored }
+        let local = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: stored)
+        return utcCalendar.date(from: local) ?? stored
+    }
+    static func availableRegions(game: Game, generation: Int, saved: CardRegion?) -> [CardRegion] {
+        let releases = regionalDates(game: game.id, generation: generation)
+        var result = distributionOrder.filter { region in
+            game.custom != nil || game.editions[generation]?.releases[region.rawValue] != nil ||
+            game.editions[generation]?.physicalEditions.contains { $0.markets?.contains(region.rawValue) == true } == true ||
+            releases.contains { $0.market == region.rawValue }
+        }
+        if let saved, !result.contains(saved) { result.append(saved) }
+        return result
+    }
+    static func shelfDate(game: String, generation: Int, region: CardRegion?) -> Date? {
+        let releases = regionalDates(game: game, generation: generation)
+        for candidate in region.map({ [$0] }) ?? distributionOrder {
+            if let row = releases.first(where: { $0.market == candidate.rawValue }) {
+                return Date(timeIntervalSince1970: row.day * 86400)
+            }
+        }
+        return nil
+    }
     static func regionalDates(game: String, generation: Int) -> [Release] {
         ReleaseCatalog.shared.byGame[game, default: []].filter { $0.gen == generation }
             .sorted { ($0.date, $0.market) < ($1.date, $1.market) }
@@ -81,35 +111,16 @@ private struct ReleaseCatalog {
 
 private final class ReleaseImages: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
-    private let images = NSCache<NSString, NSImage>()
     private var pending = Set<String>()
-    private var missing = Set<String>()
-    private let queue = OperationQueue()
 
-    init() {
-        images.countLimit = 180
-        queue.maxConcurrentOperationCount = 2
-        queue.qualityOfService = .userInitiated
-    }
-
-    deinit { queue.cancelAllOperations() }
-
-    func image(for release: Release, fanCovers: Bool, language: GameTitleLanguage, layout: CoverLayout) -> NSImage? {
-        guard let game = Game.byID[release.gameID] else { return nil }
-        let artwork = game.artwork(gen: release.gen, region: release.region, parody: fanCovers, layout: layout, language: language)
+    func image(for artwork: CardArtwork) -> NSImage? {
+        if let image = artwork.cachedImage(thumbnail: true) { return image }
         let key = artwork.cacheKey as String
-        if let image = images.object(forKey: key as NSString) { return image }
-        guard !missing.contains(key), pending.insert(key).inserted else { return nil }
-        queue.addOperation { [weak self] in
-            let image = autoreleasepool { artwork.stickerThumbnail() }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.pending.remove(key)
-                if let image {
-                    self.images.setObject(image, forKey: key as NSString)
-                    self.objectWillChange.send()
-                } else {
-                    self.missing.insert(key)
+        if pending.insert(key).inserted {
+            _ = ShelfImages.loadThumbnail(artwork) { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in
+                    self?.pending.remove(key)
+                    self?.objectWillChange.send()
                 }
             }
         }
@@ -199,7 +210,9 @@ struct VaultReleasePage: View {
     @StateObject private var covers = ReleaseImages()
 
     private func cover(_ release: Release) -> NSImage? {
-        covers.image(for: release, fanCovers: fanCovers, language: language, layout: coverLayout)
+        guard let game = Game.byID[release.gameID] else { return nil }
+        return covers.image(for: game.artwork(gen: release.gen, region: release.region,
+                                             parody: fanCovers, layout: coverLayout, language: language))
     }
 
     private func marketName(_ code: String) -> String {
@@ -275,7 +288,7 @@ struct VaultReleasePage: View {
                         Group {
                             if let image = cover(r) { Image(nsImage:image).resizable().scaledToFit() }
                             else { Image(systemName:r.symbol).font(.title).foregroundStyle(.secondary) }
-                        }.frame(width:55,height:66).contentShape(Rectangle())
+                        }.frame(width:CartridgeThumbnailSize.width(forHeight: 66),height:66).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(language.text("卡带详情")).accessibilityLabel(language.text("卡带详情")+" · "+r.title)
                         .accessibilityIdentifier("timeline-cover")
                     VStack(alignment:.leading,spacing:4) {

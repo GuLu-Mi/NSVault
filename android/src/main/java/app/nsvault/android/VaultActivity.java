@@ -5,6 +5,7 @@ import android.content.res.Configuration;
 import android.content.Intent;
 import android.net.Uri;
 import java.io.InputStream;
+import java.io.File;
 import java.io.OutputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -12,11 +13,13 @@ import org.json.JSONObject;
 import android.os.Bundle;
 import android.os.Build;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.*;
 import java.io.IOException;
 import android.widget.FrameLayout;
+import android.widget.Button;
 
 public class VaultActivity extends Activity {
     static final int INSTALL_PERMISSION=3;
@@ -27,24 +30,47 @@ public class VaultActivity extends Activity {
     private static final String HOST = "vault.invalid";
     private String pendingEntryLink;
     private boolean entryFormReady;
+    private boolean keyboardVisible;
+    private boolean resumed;
+    private boolean rendererRetried;
+    private Button reloadButton;
 
     private ValueCallback<Uri[]> albumPicker;
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         updates=new VaultUpdates(this);
+        localSync=new LocalSync(this);
         container = new FrameLayout(this);
         container.setBackgroundColor(0xfffafbf7);
-        web = new WebView(this);
-        container.addView(web);
-        web.setBackgroundColor(0xfffafbf7);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             container.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                setKeyboardVisible(insets.isVisible(WindowInsets.Type.ime()));
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
                 return WindowInsets.CONSUMED;
             });
+        } else {
+            final Rect visibleFrame = new Rect();
+            final int[] rootPosition = new int[2];
+            container.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                container.getWindowVisibleDisplayFrame(visibleFrame);
+                View root = container.getRootView();
+                root.getLocationOnScreen(rootPosition);
+                int covered = rootPosition[1] + root.getHeight() - visibleFrame.bottom;
+                setKeyboardVisible(covered > 100 * getResources().getDisplayMetrics().density);
+            });
         }
+        setContentView(container);
+        if(saved==null)receiveIntent(getIntent());
+        else pendingEntryLink=saved.getString("pending-entry");
+        createWebView();
+    }
+
+    private void createWebView() {
+        web = new WebView(this);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        container.addView(web);
         applyAppearance(getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", isSystemDark()));
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -68,10 +94,24 @@ public class VaultActivity extends Activity {
                 return true;
             }
         });
-        localSync=new LocalSync(this);
         web.addJavascriptInterface(localSync,"VaultSync");
         web.addJavascriptInterface(new LibraryStorage(), "VaultLibrary");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (HOST.equals(Uri.parse(url).getHost())) updateKeyboardVisibility();
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                container.removeView(view);
+                view.destroy();
+                if (view == web) {
+                    web = null;
+                    albumPicker = null;
+                    entryFormReady = false;
+                    android.util.Log.w("NSVault", "WebView renderer exited. Crashed: " + detail.didCrash());
+                    if (resumed) container.post(VaultActivity.this::restoreWebView);
+                }
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if(r.isForMainFrame() && r.getUrl().toString().equals("https://github.com/"+VaultUpdates.REPO)){
                     try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); }
@@ -84,6 +124,9 @@ public class VaultActivity extends Activity {
                 Uri uri = r.getUrl();
                 String path = uri.getPath();
                 if (HOST.equals(uri.getHost()) && path != null && !path.contains("..")) {
+                    if (path.startsWith("/album-media/")) {
+                        return AlbumStream.open(r, localSync, new File(getFilesDir(), "sync/media"));
+                    }
                     if(path.startsWith("/custom/")){
                         String cue=path.substring(8);
                         if(validCue(cue)){
@@ -102,10 +145,33 @@ public class VaultActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
             }
         });
-        setContentView(container);
-        if(saved==null)receiveIntent(getIntent());
-        else pendingEntryLink=saved.getString("pending-entry");
         web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    private void restoreWebView() {
+        if (!resumed || web != null || reloadButton != null || isFinishing() || isDestroyed()) return;
+        if (!rendererRetried) {
+            rendererRetried = true;
+            createWebView();
+            return;
+        }
+        reloadButton = new Button(this);
+        reloadButton.setText(R.string.reload_vault);
+        reloadButton.setOnClickListener(button -> {
+            container.removeView(button);
+            reloadButton = null;
+            createWebView();
+        });
+        container.addView(reloadButton, new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+    }
+    private void setKeyboardVisible(boolean visible) {
+        if (keyboardVisible == visible) return;
+        keyboardVisible = visible;
+        updateKeyboardVisibility();
+    }
+
+    private void updateKeyboardVisibility() {
+        if (web != null) web.evaluateJavascript("document.documentElement.toggleAttribute('data-ime'," + keyboardVisible + ")", null);
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -159,7 +225,7 @@ public class VaultActivity extends Activity {
     private java.io.File soundFile(String cue){return new java.io.File(getFilesDir(),cue+".audio");}
     private boolean validCue(String cue){return java.util.Arrays.asList(CUES).contains(cue);}
     private String pendingExport;
-    private static final int IMPORT = 1, EXPORT = 2;
+    private static final int IMPORT = 1, EXPORT = 2, DIAGNOSTICS = 4;
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -201,7 +267,7 @@ public class VaultActivity extends Activity {
             });
             return;
         }
-        if (request != IMPORT && request != EXPORT) return;
+        if (request != IMPORT && request != EXPORT && request != DIAGNOSTICS) return;
         String text = pendingExport;
         pendingExport = null;
         if (result != RESULT_OK || data == null || data.getData() == null) return;
@@ -223,21 +289,37 @@ public class VaultActivity extends Activity {
                         if (out == null) throw new IOException();
                         out.write(text.getBytes(StandardCharsets.UTF_8));
                     }
-                    callback("backupNotice", "已导出收藏备份");
+                    callback("backupNotice", request == DIAGNOSTICS ? "已导出诊断日志" : "已导出收藏备份");
                 }
             } catch (Exception error) {
-                callback("backupNotice", "读写备份失败");
+                callback("backupNotice", request == DIAGNOSTICS ? "无法导出诊断日志" : "读写备份失败");
             }
         }).start();
     }
 
     void callback(String method, String value) {
-        runOnUiThread(() -> web.evaluateJavascript("window." + method + "(" + JSONObject.quote(value) + ")", null));
+        runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript("window." + method + "(" + JSONObject.quote(value) + ")", null);
+        });
+    }
+    private void exportJSON(String text, String filename, int request) {
+        runOnUiThread(() -> {
+            pendingExport = text;
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.putExtra(Intent.EXTRA_TITLE, filename);
+            startActivityForResult(intent, request);
+        });
     }
 
     private final class LibraryStorage {
         @JavascriptInterface public void entryReady(){
-            runOnUiThread(()->{entryFormReady=true;dispatchEntryLink();});
+            runOnUiThread(()->{
+                if (web == null) return;
+                rendererRetried = false;
+                entryFormReady=true;
+                dispatchEntryLink();
+            });
         }
         @JavascriptInterface public void openSource(String url){
             Uri uri=Uri.parse(url);
@@ -256,6 +338,7 @@ public class VaultActivity extends Activity {
             soundIO.execute(()->{for(String cue:CUES)soundFile(cue).delete();callback("soundChanged","");});
         }
         @JavascriptInterface public String version(){return BuildConfig.VERSION_NAME;}
+        @JavascriptInterface public boolean streamsAlbum(){return true;}
         @JavascriptInterface public void checkUpdate(boolean cold){runOnUiThread(()->updates.check(cold));}
         @JavascriptInterface public void installUpdate(){runOnUiThread(()->updates.install());}
         @JavascriptInterface public boolean systemDark() { return isSystemDark(); }
@@ -268,13 +351,10 @@ public class VaultActivity extends Activity {
         }
 
         @JavascriptInterface public void exportFile(String text) {
-            runOnUiThread(() -> {
-                pendingExport = text;
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json");
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.putExtra(Intent.EXTRA_TITLE, "NSVault-collection.json");
-                startActivityForResult(intent, EXPORT);
-            });
+            exportJSON(text, "NSVault-collection.json", EXPORT);
+        }
+        @JavascriptInterface public void exportDiagnostics(String text) {
+            exportJSON(text, "NSVault-diagnostics.json", DIAGNOSTICS);
         }
         @JavascriptInterface public void importFile() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -290,10 +370,14 @@ public class VaultActivity extends Activity {
         }
     }
 
-    @Override protected void onResume(){super.onResume();updates.resume();}
-    @Override protected void onPause(){updates.pause();super.onPause();}
-    @Override protected void onDestroy(){localSync.close();updates.destroy();soundIO.shutdown();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();resumed=true;restoreWebView();updates.resume();}
+    @Override protected void onPause(){resumed=false;updates.pause();super.onPause();}
+    @Override protected void onDestroy(){
+        if (web != null) { container.removeView(web); web.destroy(); web=null; }
+        localSync.close();updates.destroy();soundIO.shutdown();super.onDestroy();
+    }
     @Override public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
         web.evaluateJavascript("window.vaultBack ? vaultBack() : false", handled -> {
             if (!"true".equals(handled)) super.onBackPressed();
         });

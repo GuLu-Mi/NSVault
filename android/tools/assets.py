@@ -41,20 +41,30 @@ games = {g['id']: g for g in read('catalog/games.json')}
 entries = {}
 
 artwork = set()
-bounds = read('catalog/content-bounds.json')
 featured = read('catalog/featured-covers.json')
 fan_titles = read('catalog/fan-titles.json')
+subprocess.run([sys.executable, str(root / 'catalog/check_editions.py')], check=True)
 physical_editions = read('catalog/physical-editions.json')
 packed = root / '.build/packaged-covers'
 subprocess.run([sys.executable, str(root / 'tools/package-covers.py')], check=True)
 cover_aliases = json.loads((packed/'aliases.json').read_text())
+bounds = json.loads((packed/'content-bounds.json').read_text())
+green_boards = read('catalog/green-pcb.json')
+green_codes = {sample['front'] for sample in green_boards}
+catalog_codes = {variant.get('code') for game in games.values()
+                 for variants in game['editions'].get('1', {}).get('regions', {}).values()
+                 for variant in variants}
+if not green_codes <= catalog_codes:
+    raise ValueError(f'Green PCB samples have unrecognized front codes: {green_codes - catalog_codes}')
 
 def cover_art(cover):
     result = {}
     if not cover.startswith(('c1-', 'c2-')):
         result['whole'] = True
         for field, prefix in [('original','overlay-'),('cropped',''),('fan','parody-')]:
-            src = media/'assets'/(prefix+cover+'.webp')
+            src = root/'assets'/(prefix+cover+'.webp')
+            if not src.exists():
+                src = media/'assets'/src.name
             if not src.exists() and field == 'original':
                 src = media/'assets'/(cover+'.webp')
             if src.exists():
@@ -71,7 +81,15 @@ def cover_art(cover):
             artwork.add((source, out / relative))
             if field == 'original' and cover in bounds:
                 with Image.open(source) as image:
-                    result['bounds'] = [v/image.height for v in bounds[cover]]
+                    edges = bounds[cover]
+                    if len(edges) == 2:
+                        left, top, right, bottom = 0, edges[0], image.width, edges[1]
+                    else:
+                        left, top, right, bottom = edges
+                    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+                        raise ValueError(f'Invalid cover bounds for {cover}: {edges}')
+                    result['bounds'] = [left / image.width, top / image.height,
+                                        right / image.width, bottom / image.height]
     return result
 
 for r in read('catalog/release-dates.json'):
@@ -97,6 +115,10 @@ for r in read('catalog/release-dates.json'):
                             fanTitles=fan_titles.get(game['id'],{}), codes=codes, regional=regional, physicalEditions=physical, variants=edition['regions'], titles=game.get('titles',{}), legacyIDs=game.get('legacyIDs',[]), dates={}, **art)
         terms = entries[key]['terms']
         terms.extend(details['package'] for details in regional.values() if 'package' in details)
+        board_codes = sorted(green_codes.intersection(
+            variant.get('code') for variants in edition['regions'].values() for variant in variants))
+        if r['gen'] == 1 and board_codes:
+            entries[key]['greenBoards'] = board_codes
         for item in physical:
             terms.extend([item['name'], *item.get('aliases', [])])
     dates=entries[key]['dates']

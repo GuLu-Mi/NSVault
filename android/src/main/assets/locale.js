@@ -1,13 +1,37 @@
+import {localJSON} from './local-json.js';
+
 const supported=['zh-Hans','zh-Hant','en','ja','ko'];
 const system=navigator.language;
 const preferred=/^zh/i.test(system)?(/TW|HK|Hant|MO/i.test(system)?'zh-Hant':'zh-Hans'):system.split('-')[0];
 export const language=localStorage.getItem('vault-language')||document.documentElement.dataset.defaultLanguage||(supported.includes(preferred)?preferred:'en');
 export const defaultCurrency={'zh-Hans':'CNY','zh-Hant':'HKD',en:'USD',ja:'JPY',ko:'KRW'}[language];
-const translations=(await fetch(document.documentElement.dataset.localeFile||'locales.json').then(r=>r.json()))[language]||{};
+const localeTables=(window.frameElement?.id==='calendar'?window.parent.vaultLocaleTables:null)??
+ await localJSON(document.documentElement.dataset.localeFile||'locales.json');
+if(window===window.top)window.vaultLocaleTables=localeTables;
+const translations=localeTables[language]||{};
 const labels={
+ '磨损度预览':['磨損度預覽','Wear preview','摩耗プレビュー','마모 미리보기'],
+ '磨损度':['磨損度','Wear','摩耗度','마모도'],
+ '轻量横向滚动':["輕量橫向捲動", "Lightweight shelf scrolling", "軽量な横スクロール", "가벼운 가로 스크롤"],
+ '未选择':["未選擇", "Not selected", "未選択", "선택 안 함"],
+ '暂无发行资料':['暫無發行資料','Release details unavailable','発売情報なし','발매 정보 없음'],
+ '清除日期':['清除日期','Clear date','日付をクリア','날짜 지우기'],
+ '确认':['確認','Confirm','確定','확인'],
+ '诊断日志':['診斷記錄','Diagnostics','診断ログ','진단 로그'],
+ '导出诊断日志…':['匯出診斷記錄…','Export diagnostics…','診断ログを書き出す…','진단 로그 내보내기…'],
+ '已导出诊断日志':['已匯出診斷記錄','Diagnostics exported','診断ログを書き出しました','진단 로그를 내보냈습니다'],
+ '无法导出诊断日志':['無法匯出診斷記錄','Could not export diagnostics','診断ログを書き出せませんでした','진단 로그를 내보낼 수 없습니다'],
+ '照片图库':['照片圖庫','Photo Library','写真ライブラリ','사진 보관함'],
+ '拍照或录像':['拍照或錄影','Take Photo or Video','写真またはビデオを撮影','사진 또는 비디오 촬영'],
+ '选取文件':['選取檔案','Choose Files','ファイルを選択','파일 선택'],
+ '正在加载素材…':['正在載入素材…','Loading media…','メディアを読み込み中…','미디어 불러오는 중…'],
+ '正在载入发售时间线…':['正在載入發售時間線…','Loading release timeline…','発売タイムラインを読み込み中…','발매 타임라인 불러오는 중…'],
+ '发售时间线载入失败':['發售時間線載入失敗','Could not load the release timeline','発売タイムラインを読み込めませんでした','발매 타임라인을 불러오지 못했습니다'],
+ '重试':['重試','Try again','再試行','다시 시도'],
+ '选择日期':['選擇日期','Choose date','日付を選択','날짜 선택'],
  '实体版本':['實體版本','Physical edition','パッケージ版','패키지 에디션'],
  '选填，可自行填写':['選填，可自行填寫','Optional custom edition','任意の版名を入力','에디션 직접 입력 (선택)'],
- '选择已收录的实体版本':['選擇已收錄的實體版本','Choose a known edition','登録済みの版を選ぶ','등록된 에디션 선택'],
+ '选择已收录的包装版本':['選擇已收錄的實體版本','Choose a known edition','登録済みの版を選ぶ','등록된 에디션 선택'],
  '地区包装':['地區包裝','Regional packaging','地域別パッケージ','지역별 패키지'],
  '在全部游戏中搜索':['在全部遊戲中搜尋','Search all games','すべてのゲームから検索','전체 게임에서 검색'],
  '正在检测更新…':['正在檢查更新…','Checking for updates…','アップデートを確認中…','업데이트 확인 중…'],

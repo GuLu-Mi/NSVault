@@ -1,0 +1,67 @@
+[
+  {
+    "front": "LA-H-AACCA-USA",
+    "back": "AACCA22Y000",
+    "source": "https://switchbrew.org/w/index.php?title=Gamecard",
+    "identification": "https://switchbrew.org/w/index.php?title=Title_list%2FGames"
+  },
+  {
+    "front": "LA-H-AABQA-USA",
+    "back": "AABQA34B001",
+    "source": "https://www.ebay.com/itm/226959977847"
+  },
+  {
+    "front": "LA-H-AABQA-EUR",
+    "back": "AABQA13B000",
+    "source": "https://gbatemp.net/threads/cartridge-information-collection.492311/#:~:text=AABQA13B000"
+  },
+  {
+    "front": "LA-H-AAB6C-EUR",
+    "back": "AAB6C41B000",
+    "source": "https://gbatemp.net/threads/cartridge-information-collection.492311/#:~:text=AAB6C41B000"
+  },
+  {
+    "front": "LA-H-BAAYA-EUR",
+    "back": "BAAYA09B000",
+    "source": "https://gbatemp.net/threads/cartridge-information-collection.492311/#:~:text=BAAYA09B000"
+  },
+  {
+    "front": "LA-H-AYGRA-USA",
+    "back": "AYGRA13Y000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/?comment=350796&do=findComment"
+  },
+  {
+    "front": "LA-H-ASWBD-USA",
+    "back": "ASWBD11B000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/?comment=350796&do=findComment"
+  },
+  {
+    "front": "LA-H-AQJ8A-USA",
+    "back": "AQJ8A20B000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/?comment=350796&do=findComment"
+  },
+  {
+    "front": "LA-H-BG4AB-EUR",
+    "back": "BG4AB12B000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/page/2/#findComment-426938"
+  },
+  {
+    "front": "LA-H-AGY7B-USA",
+    "back": "AGY7B41B000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/?comment=350796&do=findComment"
+  },
+  {
+    "front": "LA-H-A3UVA-USA",
+    "back": "A3UVA12Y001",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/?comment=350796&do=findComment"
+  },
+  {
+    "front": "LA-H-AS5FA-USA",
+    "back": "AS5FA41Y000",
+    "source": "https://www.videogamesage.com/forums/topic/12872-switch-cartridge-stamp-codes-wip-help-needed/page/2/#findComment-409939"
+  },
+  { "front": "LA-H-AXAYA-CHN", "basis": "catalog-rule" },
+  { "front": "LA-H-AXAYB-CHT", "basis": "catalog-rule" },
+  { "front": "LA-H-AXAYB-EUR", "basis": "catalog-rule" },
+  { "front": "LA-H-AXAYB-USA", "basis": "catalog-rule" }
+]

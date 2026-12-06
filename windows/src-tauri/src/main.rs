@@ -6,6 +6,8 @@ mod updates;
 mod sync_service;
 #[cfg(windows)]
 mod entry_link;
+#[cfg(windows)]
+mod export;
 #[cfg(any(windows, test))]
 mod update_release;
 
@@ -63,7 +65,7 @@ fn main() {
             })?;
             entry_link::attach(app)
         })
-        .invoke_handler(tauri::generate_handler![set_album_preview_open, sync_service::local_sync, updates::check_update, updates::install_update, entry_link::take_entry_link])
+        .invoke_handler(tauri::generate_handler![set_album_preview_open, sync_service::local_sync, updates::check_update, updates::install_update, entry_link::take_entry_link, export::save_json_export])
         .plugin(tauri::plugin::Builder::<_, ()>::new("project-link")
         .on_navigation(|_, url| {
             if matches!(url.host_str(),Some("tauri.localhost" | "localhost" | "127.0.0.1")) || !matches!(url.scheme(), "https" | "http") {

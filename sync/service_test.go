@@ -2,11 +2,48 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
 const gameID = "00000000-0000-4000-8000-000000000777"
+
+func TestWindowsInvitationEndpoints(t *testing.T) {
+	addresses := []net.IP{
+		net.ParseIP("169.254.92.104"),
+		net.ParseIP("169.254.251.24"),
+		net.ParseIP("169.254.253.20"),
+		net.ParseIP("192.168.31.33"),
+		net.ParseIP("169.254.160.158"),
+		net.ParseIP("192.168.31.33"),
+		net.ParseIP("127.0.0.1"),
+		net.ParseIP("fe80::1"),
+	}
+	if got := invitationEndpoints(addresses, "47381", true); !slices.Equal(got, []string{"192.168.31.33:47381"}) {
+		t.Fatalf("Windows invitation displayed or encoded an incorrect first address: %v", got)
+	}
+	if got := invitationEndpoints(addresses[:2], "47381", true); !slices.Equal(got, []string{"169.254.92.104:47381", "169.254.251.24:47381"}) {
+		t.Fatalf("no LAN address available, link-local fallback lost: %v", got)
+	}
+	if got := invitationEndpoints(addresses[:4], "47381", false); len(got) != 4 || got[0] != "169.254.92.104:47381" {
+		t.Fatalf("other platforms' ordering changed: %v", got)
+	}
+}
+
+func TestInviteWithoutLANInterface(t *testing.T) {
+	e := device(t, "phone")
+	req(t, e, request{Op: "invite"})
+	_, err := e.run(request{Op: "invite", lanInterfaces: []string{"missing-lan-interface"}, LocalIP: "10.0.0.1"})
+	if err == nil || err.Error() != "no-lan" {
+		t.Fatalf("expected no LAN despite other addresses, got %v", err)
+	}
+	status := req(t, e, request{Op: "status"})
+	if status.Code != "" || status.Address != "" || status.QR != "" {
+		t.Fatal("stale invitation visible after losing the LAN")
+	}
+}
 
 func sample(t *testing.T, wish bool) document {
 	t.Helper()
@@ -180,6 +217,7 @@ func TestCustomCardAndEditedShelfTimeReachPairedDevice(t *testing.T) {
 	row["game"] = json.RawMessage(`"custom-00000000-0000-4000-8000-000000000015"`)
 	row["custom"] = json.RawMessage(`{"name":"Personal edition","cover":"/9j/2Q=="}`)
 	row["addedAt"] = json.RawMessage("12345")
+	row["createdAt"] = json.RawMessage("888888888.25")
 	view(t, a, doc)
 	received := document{5, []record{}, []record{}}
 	for _, stamp := range []string{"12345", "20000", "20000"} {
@@ -195,5 +233,46 @@ func TestCustomCardAndEditedShelfTimeReachPairedDevice(t *testing.T) {
 		if canonical(row, "custom") != canonical(received.Rows[0], "custom") {
 			t.Fatal("missing custom title or cover on paired device")
 		}
+		if canonical(row, "createdAt") != canonical(received.Rows[0], "createdAt") {
+			t.Fatal("updating the shelf date changed the original creation time")
+		}
+	}
+}
+
+func TestCopyWearSurvivesLegacyEditsAndSyncsExplicitReset(t *testing.T) {
+	a, b := device(t, "wear-sender"), device(t, "wear-receiver")
+	pair(t, a, b)
+	original := sample(t, false)
+	newCopy := sample(t, false).Rows[0]
+	newCopy["id"] = json.RawMessage(`"00000000-0000-4000-8000-000000000778"`)
+	original.Rows = append(original.Rows, newCopy)
+	saved := view(t, a, original)
+	if saved.Rows[0]["wear"] != nil {
+		t.Fatal("legacy copy should keep an implicit zero")
+	}
+	saved.Rows[0]["wear"] = json.RawMessage("72")
+	view(t, a, saved)
+
+	legacy := sample(t, false)
+	legacy.Rows[0]["note"] = json.RawMessage(`"edited by an older app"`)
+	legacy.Rows = append(legacy.Rows, newCopy)
+	edited := view(t, a, legacy)
+	if string(edited.Rows[0]["wear"]) != "72" || edited.Rows[1]["wear"] != nil {
+		t.Fatal("a legacy edit changed the wear or affected a separate copy")
+	}
+	if err := receiveSync(t, b, a, true); err != nil {
+		t.Fatal(err)
+	}
+	received := view(t, b, document{5, []record{}, []record{}})
+	if len(received.Rows) != 2 || string(received.Rows[0]["wear"]) != "72" || received.Rows[1]["wear"] != nil {
+		t.Fatal("wear did not sync to the same physical copy")
+	}
+	received.Rows[0]["wear"] = json.RawMessage("0")
+	view(t, b, received)
+	if err := receiveSync(t, a, b, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := view(t, a, edited); string(got.Rows[0]["wear"]) != "0" {
+		t.Fatal("explicit reset did not sync")
 	}
 }

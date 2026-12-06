@@ -9,7 +9,7 @@
 
 图像匹配使用游戏名、其他地区发行名和可用的产品编号。美术来自游戏与发行商官网、任天堂商店、实体商品页和游戏资料库。部分特别版沿用同作美术；部分合集用所含作品的画面组合。每个版本的素材来源可查 art-sources.json。原先七款继续使用 assets 中的手调封面和插画。《马力欧卡丁车8 豪华版》《任天堂明星大乱斗 特别版》、《宝可梦 朱》以及二代卡《Pokémon Pokopia》《卡比的驭天飞行者》《宝可梦传说 Z-A》的同人贴纸位于 fan-art，源矢量插画位于 artwork/illustrations。本批追加《超级马力欧兄弟 惊奇》《路易吉洋馆3》《斯普拉遁3》《星之卡比 探索发现》，其中《惊奇》和《探索发现》的二代版也可使用对应插画。本轮另增《丝之歌》《织梦岛》《宝可梦 剑》《空洞骑士》《皮克敏4》《超级马力欧派对》《我的世界》《健身环大冒险》的独立插画，对应目录中的 11 个世代版本。此后追加《星际火狐》《斯普拉遁 涂击队》《耀西与不可思议的图鉴》《马力欧网球 狂热》《密特罗德 究极4》《哈迪斯 II》《最终幻想VII 重制版》《索尼克赛车 交叉世界》《勇者斗恶龙VII Reimagined》《迷失》的二代卡插画。本批新增六款 NS2 同人插画：《潜水员戴夫》《生化危机 村庄》《杀手 暗杀世界》《魔法气泡 俄罗斯方块2S》《如龙0 导演剪辑版》《女神异闻录3 Reload》。该批无字插画存于 artwork/illustrations 下的 SVG，由 render_fan_samples.py 导出贴纸底图，应用根据当前语言绘制双语标题。本批另外新增 《从前从前有个块魂》、《吃豆人世界2》、《超级炸弹人合集》、《拓麻歌子广场》、《凯蒂猫岛屿冒险》、《海绵宝宝 海洋巨头之乱》、《索尼克×夏特 世代重启》、《勇者斗恶龙 I & II》、《夺宝奇兵 古老之圈》、《街头霸王6》、《小小梦魇2》、《双点博物馆》 的 NS2 同人插画。其他游戏在同人模式下使用各自的普通封面。新版普通贴纸从可用原始美术重新采样；老格式资源读取左半张普通贴纸。卡壳与所选版本的编号在桌面端合成。
 
-content-bounds.json 记录已合成普通贴纸中清晰主画面的上下像素坐标，下界不含在内。平铺时先取出这段画面，再等比放大到贴纸大小。原生比例的同人插画直接铺满。
+content-bounds.json 记录已合成普通贴纸中清晰主画面的上下像素坐标，下界不含在内。平铺取清晰主画面等比铺满卡面，超出贴纸的边缘会裁切。蒙层显示完整构图，用模糊背景填边。陈列架、详情和心愿单共用这两种显示规则。原生比例的同人插画直接铺满。
 
 ## 多语言游戏名
 
@@ -110,8 +110,12 @@ import_game_titles.py 接受四份 [TitleDB 地区标题](https://github.com/bla
 `physical-editions.json` 按游戏 ID 和世代记录可选包装名称、搜索别名及发行商商品页。Switch《蔚蓝》的四个选项分别来自 [Limited Run #23 普通版](https://limitedrungames.com/products/switch-limited-run-23-celeste-preorder)、[Limited Run #23 收藏版](https://limitedrungames.com/products/switch-limited-run-23-celeste-collectors-edition-preorder)、[Fangamer 标准版](https://www.fangamer.com/products/celeste-physical-game)及 [Fangamer 豪华版](https://www.fangamer.com/products/celeste-deluxe-edition-game)。Limited Run 普通版的商品标题为 “Switch Limited Run #23: Celeste”，选项中标作 Standard Edition 以区分收藏版。这里的 #23 为 Limited Run 的发行系列编号。卡面编号仍按已有地区数据或用户录入保存。
 
 
+截至 2026-12-05，发行商商品页核实了 805 个包装选项，其中 603 个有对应市场的证据。加上原有地区发行记录中的独立包装名称，共覆盖 4,482 款游戏中的 504 款。同一游戏在不同世代分别匹配，商品名无法唯一对应作品、平台不明或单售配件的记录均跳过。[Limited Run Games](https://limitedrungames.com/collections/games) · [Super Rare Games 实体商品示例](https://superraregames.com/products/srg-164-kill-knight-switch) · [Fangamer 实体商品](https://www.fangamer.com/collections/physical-games)
+
+每条商品记录的 `source` 指向具体版本，`marketSources` 记录地区及核对依据，例如发行商地区商品页、该款 Switch 包装上的分级标志或发行商对应分级目录。添加时，地区未选可浏览该世代全部已收录包装，选定地区后仅显示能对应此地区的选项。编辑已有收藏时保留先前保存的版本名。[《王国之泪》香港版商品页](https://www.nintendo.com/hk/zelda/totk/products/soft.html)
+
 ### 离线展示用的高清素材
 
-目录封面的来源记录在 `art-sources.json`。其中 53 张低分辨率贴纸从登记的原图重新取样，沿用旧版构图和地区归属。平铺模式使用的裁切范围随图片尺寸同步更新。
+目录封面的来源记录在 `art-sources.json`。《赛博朋克 2077：终极典藏版》使用[任天堂发布的高清方图](https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/cyberpunk2077ultimateedition/1x1_NSwitch2_Cyberpunk2077UE.jpg)，保留完整标志和人物。其中 53 张低分辨率贴纸从登记的原图重新取样，沿用旧版构图和地区归属。平铺模式使用的裁切范围随图片尺寸同步更新。
 
 陈列架示例的《超级马力欧 奥德赛》《集合啦！动物森友会》《密特罗德 生存恐惧》使用目录中对应的一代任天堂方图。《马力欧卡丁车世界》和《咚奇刚 蕉力全开》采用任天堂发布的方形主视觉。原文件保存在 `artwork/key-art`，平铺与蒙层两套卡面由 `artwork/render_retail.py` 生成。[马力欧卡丁车世界原图](https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/mariokartworld/1x1_NSwitch2_MarioKartWorld.jpg) · [咚奇刚 蕉力全开原图](https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/donkey_kong_bananza/1x1_NSwitch2_DonkeyKongBananza_Launch.jpg)

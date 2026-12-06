@@ -26,9 +26,8 @@ struct WishIndex: View {
         LazyVStack(spacing: 3) {
           ForEach(wishes) { wish in
             Button { select(wish) } label: {
-              HStack(spacing: 9) {
-                Image(nsImage: wish.title.artwork(gen: wish.gen, region: wish.region, printedCode: wish.printedCode, parody: parody, layout: layout, language: language).image)
-                  .resizable().interpolation(.high).scaledToFit().frame(width: 32, height: 48)
+              HStack(spacing: 10) {
+                CartridgeThumbnail(artwork: wish.title.artwork(gen: wish.gen, region: wish.region, printedCode: wish.printedCode, parody: parody, layout: layout, language: language))
                 VStack(alignment: .leading, spacing: 4) {
                   Text(wish.title.displayTitle(in: language)).font(.system(size: 13, weight: .medium)).lineLimit(2)
                   Text(verbatim: "NS\(wish.gen) · " + language.text(wish.region?.name ?? "地区未记录"))
@@ -38,7 +37,7 @@ struct WishIndex: View {
                   }
                 }
                 Spacer(minLength: 0)
-              }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
+              }.padding(.horizontal, 7).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .background(selectedID == wish.id ? Color.red.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)

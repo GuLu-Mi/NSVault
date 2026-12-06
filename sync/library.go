@@ -35,7 +35,7 @@ func canonical(r record, keys ...string) string {
 		if v := r[k]; len(v) > 0 && string(v) != "null" && string(v) != `""` && !(k == "paidUnrecorded" && string(v) == "false") {
 			var decoded any
 			if json.Unmarshal(v, &decoded) == nil {
-				if n, ok := decoded.(float64); ok && k == "addedAt" {
+				if n, ok := decoded.(float64); ok && (k == "addedAt" || k == "createdAt") {
 					decoded = math.Round(n*1000) / 1000
 				}
 				x[k] = decoded
@@ -64,6 +64,15 @@ func rows(d document) (snapshot, error) {
 			f := map[string]string{"kind": kind, "game": canonical(r, "game", "gen"), "market": canonical(r, "region", "catalogMarket"), "targetPrice": canonical(r, "targetPrice")}
 			if kind == "copy" {
 				f["copyPrice"] = canonical(r, "cents", "currency", "paidUnrecorded")
+				if created := canonical(r, "createdAt"); created != "{}" {
+					f["createdAt"] = created
+				}
+				if raw, ok := r["wear"]; ok && string(raw) != "null" {
+					var wear int
+					if json.Unmarshal(raw, &wear) == nil && wear >= 0 && wear <= 100 {
+						f["wear"] = canonical(r, "wear")
+					}
+				}
 			} else {
 				f["wishPrice"] = canonical(r, "currency", "targetCents")
 			}
@@ -204,7 +213,7 @@ func (l library) merge(other library) error {
 			l[id] = fields{}
 		}
 		for k, vs := range f {
-			if k == "storageLocation" {
+			if k == "storageLocation" || k == "pcb" {
 				continue
 			} // Ignore retired fields from an earlier preview.
 			for _, v := range vs {
@@ -262,7 +271,7 @@ func (l library) materialize(order document) (document, []conflict) {
 		json.Unmarshal([]byte(chosen(f["game"])), &identity)
 		game := identity.Game
 		for k, vs := range f {
-			if k == "kind" || k == "copyPrice" && kind != "copy" || k == "wishPrice" && kind != "wish" {
+			if k == "kind" || k == "pcb" || (k == "copyPrice" || k == "wear") && kind != "copy" || k == "wishPrice" && kind != "wish" {
 				continue
 			}
 			opts := []string{}

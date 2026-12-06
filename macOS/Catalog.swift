@@ -23,6 +23,7 @@ struct Pressing: Decodable, Equatable {
 struct PhysicalEdition: Decodable {
   let name: String
   let aliases: [String]
+  let markets: [String]?
 
   static func trimmed(_ name: String?) -> String? {
     guard let value = name?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }

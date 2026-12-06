@@ -62,6 +62,10 @@ struct CollectionTable: NSViewRepresentable {
       return proposed
     }
 
+    @objc func clicked(_ table: NSTableView) {
+      if list.rows.indices.contains(table.clickedRow) { list.select(list.rows[table.clickedRow]) }
+    }
+
     func menu(for row: Int) -> NSMenu? {
       guard list.rows.indices.contains(row) else { return nil }
       let menu = NSMenu()
@@ -95,7 +99,7 @@ struct CollectionTable: NSViewRepresentable {
     table.style = .plain
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
     table.intercellSpacing = .zero
-    table.rowHeight = 57
+    table.rowHeight = CartridgeThumbnailSize.listHeight + 12
     table.usesAutomaticRowHeights = false
     table.backgroundColor = .clear
     table.focusRingType = .none
@@ -106,6 +110,8 @@ struct CollectionTable: NSViewRepresentable {
     table.addTableColumn(column)
     table.dataSource = context.coordinator
     table.delegate = context.coordinator
+    table.target = context.coordinator
+    table.action = #selector(Coordinator.clicked(_:))
     table.rowMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(for: $0) }
     table.setAccessibilityLabel(language.text("陈列架"))
     let scroll = NSScrollView()
@@ -202,9 +208,10 @@ private final class CollectionCell: NSTableCellView {
 
   override func layout() {
     super.layout()
-    // Fit the whole 21:31 cartridge in the old 36 × 42 slot, including shell and number.
-    thumbnail.frame = NSRect(x: 6, y: (bounds.height - 42)/2, width: 36, height: 42)
-    let x: CGFloat = 51
+    let height = CartridgeThumbnailSize.listHeight
+    thumbnail.frame = NSRect(x: 7, y: (bounds.height - height) / 2,
+                             width: CartridgeThumbnailSize.width(forHeight: height), height: height)
+    let x = thumbnail.frame.maxX + 10
     let width = max(1, bounds.width - x - 6)
     let titleHeight = min(32, ceil(name.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 32)).height ?? 16))
     let priceHeight: CGFloat = 14

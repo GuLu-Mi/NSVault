@@ -27,20 +27,19 @@ struct CustomCard: Codable, Hashable {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 1920
           ] as CFDictionary) else { return nil }
-    let nativeWidth = min(image.width, Int(CGFloat(image.height)*576/718))
-    let preferredWidth = min(1152, max(1, nativeWidth))
-    let widths = preferredWidth > 768 ? [preferredWidth, 768] : [preferredWidth]
-    for width in widths {
-      let height = Int((CGFloat(width)*718/576).rounded())
+    let longest = max(image.width, image.height)
+    let preferred = min(1440, longest)
+    for size in (preferred > 960 ? [preferred, 960] : [preferred]) {
+      let scale = CGFloat(size) / CGFloat(longest)
+      let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+      let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
       guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
       let bounds = CGRect(x: 0, y: 0, width: width, height: height)
       ctx.setFillColor(red: 0.16, green: 0.17, blue: 0.17, alpha: 1)
       ctx.fill(bounds)
-      let scale = max(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-      let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
       ctx.interpolationQuality = .high
-      ctx.draw(image, in: CGRect(x: bounds.midX-w/2, y: bounds.midY-h/2, width: w, height: h))
+      ctx.draw(image, in: bounds)
       guard let raster = ctx.makeImage() else { return nil }
       let bitmap = NSBitmapImageRep(cgImage: raster)
       for quality in [0.93, 0.86, 0.8] {

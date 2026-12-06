@@ -22,6 +22,7 @@ export class Shelf {
     this.firstVisible = 0;
     this.lastVisible = -1;
     const resize = () => {
+      if (!surface.clientWidth || !surface.clientHeight) return;
       this.width = Math.max(1, Math.min(surface.clientHeight * .50, surface.clientWidth * .40, 310));
       this.visibleDistance = 1 + (surface.clientWidth / 2 / this.width + .6) / .35;
       surface.style.setProperty('--card-width', this.width + 'px');

@@ -70,7 +70,7 @@ def check_shelf(page):
         close = page.locator("#cartridge .dismiss")
         info = page.locator("#cartridge .info")
         # Model a long note so even the large test window needs to scroll.
-        page.locator("#detailFields dd").last.evaluate("e => e.textContent = 'A long collection note. '.repeat(250)")
+        page.locator("#detailNote").evaluate("e => { e.hidden = false; e.querySelector('p').textContent = 'A long collection note. '.repeat(250); }")
         before = close.bounding_box()
         assert info.evaluate("e => { e.scrollTop = e.scrollHeight; return e.scrollTop > 0 }")
         assert close.bounding_box() == before

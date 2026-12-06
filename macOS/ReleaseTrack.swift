@@ -307,10 +307,9 @@ final class TrackView:NSView {
                 (active ? c : NSColor(white:0.84,alpha:1)).setStroke()
                 shape.lineWidth = active ? 1.8 : 1; shape.stroke()
                 let art = CGRect(x:r.minX+7,y:r.minY+4,width:31,height:r.height-8)
-                let tile = NSBezierPath(roundedRect:art,xRadius:4,yRadius:4)
-                c.withAlphaComponent(0.12).setFill(); tile.fill()
-                NSGraphicsContext.saveGraphicsState();tile.addClip()
                 if branch.grouped {
+                    let tile = NSBezierPath(roundedRect:art,xRadius:4,yRadius:4)
+                    c.withAlphaComponent(0.12).setFill(); tile.fill()
                     let digits = String(branch.editions.count)
                     let font = NSFont.monospacedDigitSystemFont(ofSize: digits.count > 2 ? 12 : 16,weight:.bold)
                     let size = (digits as NSString).size(withAttributes:[.font:font])
@@ -318,7 +317,7 @@ final class TrackView:NSView {
                                        width:ceil(size.width)+1,height:ceil(size.height)+1)
                     text(digits,label,font,c)
                 } else if let img=cover(item) {
-                    img.draw(in:art,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+                    img.draw(in:CartridgeThumbnailSize.fit(in: art),from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
                 } else if let icon=NSImage(systemSymbolName:item.symbol,accessibilityDescription:nil) {
                     let side = min(18,art.height-6)
                     let factor = side / max(icon.size.width,icon.size.height,1)
@@ -326,7 +325,6 @@ final class TrackView:NSView {
                     let frame = CGRect(x:art.midX-size.width/2,y:art.midY-size.height/2,width:size.width,height:size.height)
                     icon.draw(in:frame,from:.zero,operation:.sourceOver,fraction:0.8,respectFlipped:true,hints:nil)
                 }
-                NSGraphicsContext.restoreGraphicsState()
                 let tx=art.maxX+7, tw=r.maxX-tx-5
                 let compact = r.height < 39
                 text(branch.grouped ? model.period(branch.editions)+"   ↗" : "NS"+String(item.gen)+"  ·  "+String(item.date.suffix(5)),CGRect(x:tx,y:compact ? r.minY+1 : r.midY-18,width:tw,height:15),

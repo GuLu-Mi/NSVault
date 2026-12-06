@@ -14,15 +14,20 @@ enum CollectionSort: String, CaseIterable {
 
   func ordered(_ rows: [CopyRecord], ascending: Bool, language: GameTitleLanguage) -> [CopyRecord] {
     let locale = Locale(identifier: language.rawValue)
+    let originalOrder = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.element.id, $0.offset) })
     return rows.sorted { a, b in
       switch self {
       case .added:
-        if let left = a.addedAt, let right = b.addedAt {
+        if let left = a.createdAt, let right = b.createdAt {
           let x = (left.timeIntervalSince1970 * 1000).rounded()
           let y = (right.timeIntervalSince1970 * 1000).rounded()
           if x != y { return ascending ? x < y : x > y }
         }
-        if (a.addedAt == nil) != (b.addedAt == nil) { return ascending ? a.addedAt == nil : b.addedAt == nil }
+        if (a.createdAt == nil) != (b.createdAt == nil) { return ascending ? a.createdAt == nil : b.createdAt == nil }
+        if a.createdAt == nil, let left = originalOrder[a.id], let right = originalOrder[b.id], left != right {
+          return ascending ? left < right : left > right
+        }
+        return ascending ? a.id.uuidString < b.id.uuidString : a.id.uuidString > b.id.uuidString
       case .price:
         if (a.paidUnrecorded == true) != (b.paidUnrecorded == true) { return a.paidUnrecorded != true }
         if a.paidUnrecorded == true { break }

@@ -1,9 +1,11 @@
 import {syncCall as call,hasSync} from './sync-bridge.js';
 import {finishAlbumImports} from './album.js';
 import {mediaIcon} from './media-icons.js';
+import {diagnostic} from './diagnostics.js';
 const messages={
   waiting:'请打开对端应用，并确认两端都已更新。','old-peer':'请打开对端应用，并确认两端都已更新。',
   offline:'设备未连接，请确认两端已打开且在同一局域网。',
+  'no-lan':'请连接 Wi-Fi 或有线局域网，再显示配对码。',
   address:'请输入对方显示的局域网地址。',
   code:'请检查配对码。',refused:'配对码已过期或设备已取消配对。'
 };
@@ -62,7 +64,7 @@ export function deviceSync({host,t,read,apply,blocked,titleFor}){
   function enqueue(fn){chain=chain.then(fn).catch(()=>{status.textContent=t('设备同步失败')});return chain}
   function render(result,op){
     const error=result.error;
-    if(error){notice=t(messages[error]||'设备同步失败');status.textContent=notice;return}
+    if(error){diagnostic('sync.status',{mode:op,result:messages[error]?error:'failed'});notice=t(messages[error]||'设备同步失败');status.textContent=notice;return}
     if(op==='pair'){code.value='';addr.value='';join.disabled=true;pairing.open=false;notice=''}
     if(op==='manual'){notice=t('正在同步…')}
     const transfer=result.Transfer;
@@ -76,7 +78,7 @@ export function deviceSync({host,t,read,apply,blocked,titleFor}){
       if(peer.Last)name.append(node('small',t('上次同步')+' · '+new Date(peer.Last*1000).toLocaleString()));
       line.className='sync-peer';line.append(mediaIcon('device'),name,forget);return line;
     }));
-    if(result.Status)notice=t(messages[result.Status]||'设备同步失败');
+    if(result.Status){diagnostic('sync.status',{result:messages[result.Status]?result.Status:'failed'});notice=t(messages[result.Status]||'设备同步失败')}
     else if(result.peers?.some(p=>p.Last && Date.now()-p.Last*1000<15000))notice='';
     status.textContent=result.Busy?t('正在同步…'):notice;
     if(op==='view')conflicts.replaceChildren(...(result.conflicts||[]).map(c=>{
@@ -119,7 +121,10 @@ export function deviceSync({host,t,read,apply,blocked,titleFor}){
   function action(q){return enqueue(async()=>{
     notice='';
     if(q.Op==='manual'){manual.disabled=true;status.textContent=t('正在同步…');await finishAlbumImports();await update()}
-    render(await call(q),q.Op);lastView='';
+    const start=performance.now(),result=await call(q);
+    if(['pair','manual','invite','auto','forget','resolve'].includes(q.Op))
+      diagnostic('sync.action',{mode:q.Op,result:result.error?'failed':q.Op==='manual'?'started':'ok',elapsedMs:performance.now()-start});
+    render(result,q.Op);lastView='';
     if(q.Op==='pair'||q.Op==='resolve')await update();
   })}
   function tick(){if(!queued&&!document.hidden){queued=true;enqueue(update).finally(()=>{queued=false})}}

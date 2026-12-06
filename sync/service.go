@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -490,14 +491,50 @@ func (e *engine) syncAll(manual bool) {
 	e.status = status
 	e.Unlock()
 }
-func (e *engine) addresses() []string {
-	var out []string
-	as, _ := net.InterfaceAddrs()
-	for _, a := range as {
-		ip, _, _ := net.ParseCIDR(a.String())
-		if ip.To4() != nil && !ip.IsLoopback() && private(ip) {
-			out = append(out, net.JoinHostPort(ip.String(), e.port))
+func (e *engine) addresses(q request) []string {
+	var addresses []net.Addr
+	if q.lanInterfaces == nil {
+		addresses, _ = net.InterfaceAddrs()
+	} else {
+		// iOS also has cellular, VPN and USB interfaces with private IPv4 addresses.
+		// Only the physical LAN interfaces reported by Network.framework belong in an invitation.
+		for _, name := range q.lanInterfaces {
+			if iface, err := net.InterfaceByName(name); err == nil {
+				addrs, _ := iface.Addrs()
+				addresses = append(addresses, addrs...)
+			}
 		}
+	}
+	var candidates []net.IP
+	if q.lanInterfaces == nil {
+		candidates = append(candidates, net.ParseIP(q.LocalIP))
+	}
+	for _, addr := range addresses {
+		ip, _, _ := net.ParseCIDR(addr.String())
+		candidates = append(candidates, ip)
+	}
+	return invitationEndpoints(candidates, e.port, runtime.GOOS == "windows")
+}
+
+func invitationEndpoints(candidates []net.IP, port string, preferLAN bool) []string {
+	var out, fallback []string
+	seen := map[string]bool{}
+	for _, ip := range candidates {
+		if ip.To4() == nil || !private(ip) || ip.IsLoopback() || seen[ip.String()] {
+			continue
+		}
+		seen[ip.String()] = true
+		address := net.JoinHostPort(ip.String(), port)
+		// Windows can enumerate several self-assigned addresses before a
+		// routable LAN address. The QR code stores only the first endpoint.
+		if preferLAN && ip.IsLinkLocalUnicast() {
+			fallback = append(fallback, address)
+		} else {
+			out = append(out, address)
+		}
+	}
+	if len(out) == 0 {
+		return fallback
 	}
 	return out
 }
@@ -546,6 +583,7 @@ func (e *engine) discover() {
 }
 
 type request struct {
+	lanInterfaces                                 []string
 	Media                                         *mediaMessage
 	Path                                          string
 	Op, Address, Code, ID, Field, Choice, LocalIP string
@@ -637,6 +675,12 @@ func (e *engine) run(q request) (out response, err error) {
 	}
 	switch q.Op {
 	case "invite":
+		addresses := e.addresses(q)
+		if q.lanInterfaces != nil && len(addresses) == 0 {
+			e.pin = ""
+			e.inviteUntil = time.Time{}
+			return out, errors.New("no-lan")
+		}
 		n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 		if err != nil {
 			return out, err
@@ -644,10 +688,6 @@ func (e *engine) run(q request) (out response, err error) {
 		e.pin = fmt.Sprintf("%06d", n)
 		e.attempts = 0
 		e.inviteUntil = now.Add(3 * time.Minute)
-		addresses := e.addresses()
-		if private(net.ParseIP(q.LocalIP)) {
-			addresses = append([]string{net.JoinHostPort(q.LocalIP, e.port)}, addresses...)
-		}
 		e.inviteAddress = strings.Join(addresses, " / ")
 		values := url.Values{"code": {e.id[:10] + "-" + e.pin}}
 		if len(addresses) > 0 {

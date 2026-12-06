@@ -74,11 +74,19 @@ private struct SyncReply: Decodable {
   @Published var code = ""
   @Published var address = ""
   @Published var status = ""
-  private let service = SyncProcess.shared
   weak var library: Library?
   private var timer: Timer?, running = false
   private var commands: [[String: Any]] = []
   var editing = false
+  var settingsScrolling = false {
+    didSet {
+      if !settingsScrolling {
+        scrollCompletion?.resume()
+        scrollCompletion = nil
+      }
+    }
+  }
+  private var scrollCompletion: CheckedContinuation<Void, Never>?
   private var lastRevision: UInt64?, lastLocalRevision: UInt64?
   func start(_ library: Library) {
     self.library = library
@@ -90,7 +98,7 @@ private struct SyncReply: Decodable {
     tick()
   }
   func tick() {
-    guard !running, NSApp.windows.contains(where: { $0.isVisible && !$0.isMiniaturized }) else { return }
+    guard !running, !settingsScrolling, NSApp.windows.contains(where: { $0.isVisible && !$0.isMiniaturized }) else { return }
     command(["Op":editing ? "status" : "view"])
   }
   func command(_ op: [String: Any]) {
@@ -100,21 +108,33 @@ private struct SyncReply: Decodable {
     Task {
       while !commands.isEmpty {
         let q = commands.removeFirst()
-        do { try await execute(q) } catch { status = "设备同步失败" }
+        do { try await execute(q) } catch {
+          VaultDiagnostics.record(.synchronization, .failed)
+          setStatus("设备同步失败")
+        }
       }
       running = false
     }
   }
-  private func request(_ q: [String: Any]) async throws -> SyncReply {
-    let reply = try await service.call(JSONSerialization.data(withJSONObject: q))
-    return try JSONDecoder().decode(SyncReply.self, from: reply)
+  private func setStatus(_ value: String) {
+    if status != value { status = value }
+  }
+  private nonisolated func request(_ request: [String: Any],
+                                   collection: (rows: [CopyRecord], wishes: [WishRecord])? = nil) async throws -> SyncReply {
+    var payload = request
+    if let collection {
+      payload["Doc"] = try Library.syncDocument(rows: collection.rows, wishes: collection.wishes)
+    }
+    let data = try await SyncProcess.shared.call(JSONSerialization.data(withJSONObject: payload))
+    var reply = try JSONDecoder().decode(SyncReply.self, from: data)
+    if let doc = reply.doc { reply.doc = try Library.validated(doc) }
+    return reply
   }
   private func execute(_ q: [String: Any]) async throws {
     guard let library, library.syncAvailable else { return }
     var op = q["Op"] as? String
     if op == "manual" { try await execute(["Op":"view"]) }
-    let original = library.rows, wishes = library.wishes
-    var payload = q
+    let originalRevision = library.revision
     let reply: SyncReply
     if op == "view" {
       guard !editing else { return }
@@ -123,14 +143,25 @@ private struct SyncReply: Decodable {
         op = "status"
         reply = ping
       } else {
-        payload["Doc"] = try library.syncDocument()
-        reply = try await request(payload)
+        guard !editing, library.revision == originalRevision else { return }
+        reply = try await request(q, collection: (library.rows, library.wishes))
       }
     } else {
-      reply = try await request(payload)
+      reply = try await request(q)
+    }
+    // Apply replies once the settings view has settled, including momentum scrolling.
+    if settingsScrolling {
+      await withCheckedContinuation { scrollCompletion = $0 }
     }
     let messages = ["waiting":"请打开对端应用，并确认两端都已更新。","old-peer":"请打开对端应用，并确认两端都已更新。","offline":"设备未连接，请确认两端已打开且在同一局域网。","address":"请输入对方显示的局域网地址。","code":"请检查配对码。","refused":"配对码已过期或设备已取消配对。"]
-    if let error = reply.error { status = messages[error] ?? "设备同步失败"; return }
+    if let error = reply.error {
+      VaultDiagnostics.record(.synchronization, .failed)
+      setStatus(messages[error] ?? "设备同步失败")
+      return
+    }
+    if op == "manual" || op == "pair" {
+      VaultDiagnostics.record(.synchronization, .started)
+    }
     if transfer != reply.Transfer { transfer = reply.Transfer }
     if albumRevision != reply.AlbumRevision {
       albumRevision = reply.AlbumRevision
@@ -140,18 +171,20 @@ private struct SyncReply: Decodable {
     if peers != reply.peers ?? [] {peers = reply.peers ?? []}
     if code != reply.Code { qr = Data(base64Encoded: reply.QR).flatMap(NSImage.init(data:)) }
     if code != reply.Code {code = reply.Code}; if address != reply.Address {address = reply.Address}
-    if !reply.Status.isEmpty {status = messages[reply.Status] ?? "设备同步失败"}
-    else if op == "manual" { status = "正在同步…" }
-    else if !status.isEmpty && peers.contains(where: { Date().timeIntervalSince1970 - $0.Last < 15 }) { status = "" }
+    if !reply.Status.isEmpty { setStatus(messages[reply.Status] ?? "设备同步失败") }
+    else if op == "manual" { setStatus("正在同步…") }
+    else if !status.isEmpty && peers.contains(where: { Date().timeIntervalSince1970 - $0.Last < 15 }) { setStatus("") }
     if op == "view" {
       if conflicts != reply.conflicts ?? [] { conflicts = reply.conflicts ?? [] }
-      guard !editing, original == library.rows, wishes == library.wishes else {return}
+      guard !editing, library.revision == originalRevision else { return }
       if let doc = reply.doc {
-        let clean = try Library.validated(doc)
-        try library.commit(clean.rows, wishes: clean.wishes)
+        if doc.rows != library.rows || doc.wishes != library.wishes {
+          try library.commit(doc.rows, wishes: doc.wishes)
+        }
         let committed = library.revision
-        let ack = try await request(["Op":"ack","Doc":try library.syncDocument()])
-        if ack.error != nil { status = "设备同步失败";return }; if committed != library.revision {return}
+        let ack = try await request(["Op":"ack"], collection: (library.rows, library.wishes))
+        if ack.error != nil { setStatus("设备同步失败"); return }
+        if committed != library.revision { return }
       }
       lastRevision=reply.Revision;lastLocalRevision=library.revision
     }

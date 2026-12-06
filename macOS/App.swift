@@ -88,12 +88,15 @@ private struct LibraryWindow: View {
   @AppStorage("gameTitleLanguage") private var titleLanguage: GameTitleLanguage = .simplified
   @AppStorage("coverLayout") private var coverLayout: CoverLayout = .overlay
   @AppStorage("parodyCovers") private var parodyCovers = false
+  @Environment(\.colorScheme) private var colorScheme
   @State private var generation = 0
   @State private var collectionQuery = ""
+  @State private var listSelection: UUID?
   @FocusState private var collectionSearchFocused: Bool
   @State private var queuedEntry: CollectionEntryLink?
   @State private var editor: Editor?
   @State private var settingsShown = false
+  @State private var settingsBackup: (() -> Void)?
   @State private var timelineShown = false
   @State private var windowSize = CGSize(width: 900, height: 620)
   private var detailSize: CGSize {
@@ -157,8 +160,8 @@ private struct LibraryWindow: View {
             collectionShelf(ordered, selected: library.rows.indices.contains(selectedIndex) ? library.rows[selectedIndex] : nil)
           }
         }
-      }.opacity(settingsShown || timelineShown ? 0 : 1)
-        .disabled(settingsShown || timelineShown).accessibilityHidden(settingsShown || timelineShown)
+      }.opacity(timelineShown ? 0 : 1)
+        .disabled(timelineShown).accessibilityHidden(timelineShown)
       if timelineShown {
         VaultReleasePage(language: titleLanguage, fanCovers: parodyCovers, wished: Set(library.wishes.map(\.version)), addWish: { release, region in
           let wish = WishRecord(game: release.gameID, gen: release.gen, region: region,
@@ -174,13 +177,10 @@ private struct LibraryWindow: View {
           ShelfSounds.shared.play(.open)
         }) { request in
           editor = .entry(.timeline(request))
-        }.opacity(settingsShown ? 0 : 1).disabled(settingsShown).accessibilityHidden(settingsShown)
-      }
-      if settingsShown {
-        PageSettings(deviceSync: deviceSync)
+        }
       }
     }
-    .navigationTitle(Text(verbatim: titleLanguage.text(settingsShown ? "设置" : "卡带收藏室")))
+    .navigationTitle(Text(verbatim: titleLanguage.text("卡带收藏室")))
     .preferredColorScheme(appearance.scheme)
     .focusedSceneValue(\.showVaultSettings, editor == nil ? { settingsShown = true } : nil)
     .onAppear { ShelfSounds.shared.prepare(); VaultUpdates.shared.start(); deviceSync.start(library) }
@@ -189,7 +189,7 @@ private struct LibraryWindow: View {
       guard let request = CollectionEntryLink(url: url),
             Game.byID[request.game]?.editions[request.generation] != nil,
             CardRegion(rawValue: request.region) != nil else { return }
-      settingsShown = false
+      if settingsShown { queuedEntry = request; settingsShown = false; return }
       if editor == nil {
         editor = .entry(.timeline(request))
       } else if case .entry(.timeline(let current)) = editor, current == request {
@@ -199,15 +199,6 @@ private struct LibraryWindow: View {
       }
     }
     .toolbar {
-      if settingsShown {
-        ToolbarItem(placement: .navigation) {
-          Button { settingsShown = false } label: {
-            Label(titleLanguage.text("返回"), systemImage: "chevron.backward")
-          }
-          .help(titleLanguage.text("返回"))
-          .keyboardShortcut(.cancelAction)
-        }
-      }
       ToolbarItem(placement: .primaryAction) {
         Toggle(isOn: $parodyCovers) {
           HStack(spacing: 5) {
@@ -230,14 +221,6 @@ private struct LibraryWindow: View {
           .help(titleLanguage.text("设置"))
       }
       ToolbarItem(placement: .primaryAction) {
-        Menu {
-          Button(titleLanguage.text("导出收藏备份…")) { export() }
-          Button(titleLanguage.text("导入收藏备份…")) { previewImport() }
-        } label: {
-          Label(titleLanguage.text("备份"), systemImage: "externaldrive")
-        }.help(titleLanguage.text("收藏备份"))
-      }
-      ToolbarItem(placement: .primaryAction) {
         Button {
           editor = .entry(inWishlist ? .wish(nil) : .purchase(nil))
         } label: {
@@ -247,6 +230,22 @@ private struct LibraryWindow: View {
       }
     }
     .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+    .sheet(isPresented: $settingsShown, onDismiss: {
+      if let request = queuedEntry {
+        queuedEntry = nil
+        editor = .entry(.timeline(request))
+      }
+      let action = settingsBackup
+      settingsBackup = nil
+      action?()
+    }) {
+      let size = CGSize(width: min(480, max(400, windowSize.width - 48)),
+                        height: min(680, max(370, windowSize.height - 72)))
+      PageSettings(deviceSync: deviceSync, size: size,
+                   exportBackup: { settingsBackup = export; settingsShown = false },
+                   importBackup: { settingsBackup = previewImport; settingsShown = false },
+                   close: { settingsShown = false })
+    }
     .sheet(item: $editor, onDismiss: {
       if let request = queuedEntry {
         queuedEntry = nil
@@ -277,7 +276,11 @@ private struct LibraryWindow: View {
       case .release(let release):
         ReleaseDetail(release: release, size: detailSize, previewSize: previewSize, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
       case .detail(let row):
-        CopyDetail(row: row, size: detailSize, previewSize: previewSize, language: titleLanguage, parody: parodyCovers, layout: coverLayout) { editor = nil }
+        let current = library.rows.first { $0.id == row.id } ?? row
+        CopyDetail(row: current, size: detailSize, previewSize: previewSize, language: titleLanguage, parody: parodyCovers, layout: coverLayout, saveWear: { level in
+          do { try library.setWear(level, for: row.id); return true }
+          catch { library.message = error.localizedDescription; return false }
+        }) { editor = nil }
       }
     }
     .alert(titleLanguage.text("移除这项心愿？"),
@@ -360,15 +363,13 @@ private struct LibraryWindow: View {
         .foregroundStyle(.secondary).padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     } else {
-      SelectedCopyView(selection: library.selection) { selectedIndex in
-        let selectedID = library.rows.indices.contains(selectedIndex) ? library.rows[selectedIndex].id : nil
-        CollectionTable(rows: visible, selectedID: selectedID, parody: parodyCovers,
-                        layout: coverLayout, language: titleLanguage, select: { row in
-          if let index = library.rows.firstIndex(where: { $0.id == row.id }), index != library.selected {
-            library.selected = index
-          }
-        }, details: showDetails, edit: { editor = .entry(.purchase($0)) }, remove: { deletion = $0 })
-      }
+      CollectionTable(rows: visible, selectedID: listSelection ?? visible.first?.id, parody: parodyCovers,
+                      layout: coverLayout, language: titleLanguage, select: { row in
+        listSelection = row.id
+        if let index = library.rows.firstIndex(where: { $0.id == row.id }), index != library.selected {
+          library.selected = index
+        }
+      }, details: showDetails, edit: { editor = .entry(.purchase($0)) }, remove: { deletion = $0 })
     }
     Divider()
     Text(visible.isEmpty ? titleLanguage.text("%d 张", 0) : titleLanguage.text("%d 张 · 合计 %@", visible.count, totals)).font(.callout)
@@ -381,7 +382,8 @@ private struct LibraryWindow: View {
     return VStack(alignment: .leading, spacing: 12) {
       Text(titleLanguage.text("我的陈列架")).font(.title.bold())
       Shelf(
-        rows: ordered, selected: index, parody: parodyCovers, coverLayout: coverLayout, language: titleLanguage, dark: appearance == .dark, pick: { selectFromShelf($0, in: ordered) },
+        rows: ordered, selected: index, parody: parodyCovers, coverLayout: coverLayout, language: titleLanguage,
+        dark: appearance == .dark || (appearance == .system && colorScheme == .dark), pick: { selectFromShelf($0, in: ordered) },
         detail: { if let current = self.selected { showDetails(current) } }
       )
       .overlay {
@@ -491,7 +493,7 @@ private struct EntryForm: View {
   @State private var chosenCurrency: PurchaseCurrency?
   @State private var amount = ""
   @State private var addedAt = Date()
-  @State private var hasAddedAt = true
+  @State private var hasAddedAt = false
   @State private var hasDate = false
   @State private var date = Date()
   @State private var source = ""
@@ -511,7 +513,13 @@ private struct EntryForm: View {
     case .timeline(let entry):
       _gameID = State(initialValue: entry.game)
       _gen = State(initialValue: entry.generation)
-      _region = State(initialValue: CardRegion(rawValue: entry.region))
+      let requested = CardRegion(rawValue: entry.region)
+      let markets = Game.byID[entry.game].map { Release.availableRegions(game: $0, generation: entry.generation, saved: nil) } ?? []
+      let selectedRegion = requested.flatMap { markets.contains($0) ? $0 : nil }
+      _region = State(initialValue: selectedRegion)
+      let day = Release.shelfDate(game: entry.game, generation: entry.generation, region: selectedRegion)
+      _hasAddedAt = State(initialValue: day != nil)
+      _addedAt = State(initialValue: day ?? Date())
       _showingPicker = State(initialValue: false)
     case .purchase(let r?):
       _custom = State(initialValue: r.custom)
@@ -532,6 +540,9 @@ private struct EntryForm: View {
         _hasDate = State(initialValue: true)
       }
     case .wish(let w?), .acquire(let w):
+      let day = Release.shelfDate(game: w.game, generation: w.gen, region: w.region)
+      _hasAddedAt = State(initialValue: day != nil)
+      _addedAt = State(initialValue: day ?? Date())
       _custom = State(initialValue: w.custom)
       _gameID = State(initialValue: w.game)
       _gen = State(initialValue: w.gen)
@@ -542,6 +553,13 @@ private struct EntryForm: View {
       if action.isWish || w.targetCents != nil { _chosenCurrency = State(initialValue: w.currency) }
       if action.isWish, let target = w.targetCents { _amount = State(initialValue: w.currency.inputText(target)) }
     default: break
+    }
+  }
+  private var savedRegion: CardRegion? {
+    switch action {
+    case .purchase(let row?): return row.game == gameID && row.gen == gen ? row.region : nil
+    case .wish(let row?), .acquire(let row): return row.game == gameID && row.gen == gen ? row.region : nil
+    default: return nil
     }
   }
   var game: Game? {
@@ -562,7 +580,13 @@ private struct EntryForm: View {
   private var currency: PurchaseCurrency { chosenCurrency ?? .preferred(for: titleLanguage) }
   private var cents: Int? { currency.parse(amount) }
   private var amountIsEmpty: Bool { amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private func updateShelfDate(game: String, generation: Int?, region: CardRegion?) {
+    let day = generation.flatMap { Release.shelfDate(game: game, generation: $0, region: region) }
+    hasAddedAt = day != nil
+    if let day { addedAt = day }
+  }
   private func choose(_ choice: Game) {
+    let previousGame = gameID, previousGeneration = gen
     let candidates = choice.editions.keys.filter { filters.isEmpty || filters.contains($0) }
     if gameID != choice.id {
       amount = ""
@@ -585,6 +609,7 @@ private struct EntryForm: View {
     searchFocused = false
     custom = choice.custom
     gameID = choice.id
+    if previousGame != choice.id || previousGeneration != gen { updateShelfDate(game: choice.id, generation: gen, region: region) }
     showingPicker = false
   }
 
@@ -635,15 +660,9 @@ private struct EntryForm: View {
           let input = searchInput
           if !input.query.isEmpty { try? await Task.sleep(nanoseconds: 65_000_000) }
           guard !Task.isCancelled else { return }
-          var seenCustom = Set<String>()
-          let customGames = (library.rows.compactMap { $0.custom == nil ? nil : $0.title } +
-                             library.wishes.compactMap { $0.custom == nil ? nil : $0.title }).filter {
-            seenCustom.insert($0.id).inserted && (input.filters.isEmpty || !input.filters.isDisjoint(with: $0.editions.keys)) &&
-              (input.query.isEmpty || $0.name.localizedCaseInsensitiveContains(input.query))
-          }
           let recorded = library.recordedEditions
           let (matches, repeated) = await Task.detached(priority: .userInitiated) {
-            let matches = customGames + CatalogSearch.find(input.query, generations: input.filters, language: input.language, recordedEditions: recorded)
+            let matches = CatalogSearch.find(input.query, generations: input.filters, language: input.language, recordedEditions: recorded)
             var seen = Set<String>(), repeated = Set<String>()
             for game in matches {
               let title = game.displayTitle(in: input.language)
@@ -692,8 +711,10 @@ private struct EntryForm: View {
           Text(titleLanguage.text("卡带世代"))
           ForEach(game.editions.keys.sorted(), id: \.self) { n in
             Button("NS\(n)") {
-              if gen != n { printedCode = ""; physicalEdition = ""; region = nil }
-              gen = n
+              if gen != n {
+                gen = n; printedCode = ""; physicalEdition = ""; region = nil
+                updateShelfDate(game: game.id, generation: n, region: nil)
+              }
             }
               .buttonStyle(.borderedProminent).tint(gen == n ? accent : Color.gray.opacity(0.4))
           }
@@ -716,20 +737,31 @@ private struct EntryForm: View {
           }
         }
         if let gen, let edition = game.editions[gen] {
-          Picker(titleLanguage.text("卡带地区"), selection: $region) {
+          let knownMarkets = Release.availableRegions(game: game, generation: gen, saved: savedRegion)
+          Picker(titleLanguage.text("卡带地区"), selection: Binding(get: { region }, set: { chosen in
+            guard chosen != region else { return }
+            region = chosen
+            if !packagingNames(edition, region: chosen).contains(physicalEdition) { physicalEdition = "" }
+            updateShelfDate(game: game.id, generation: gen, region: chosen)
+          })) {
             Text(titleLanguage.text("其他／未记录")).tag(nil as CardRegion?)
-            ForEach(CardRegion.allCases, id: \.self) { market in
+            ForEach(knownMarkets, id: \.self) { market in
               Text(titleLanguage.text(market.name)).tag(Optional(market))
+            }
+            let other = CardRegion.allCases.filter { !knownMarkets.contains($0) }
+            if !other.isEmpty {
+              Section(titleLanguage.text("暂无发行资料")) {
+                ForEach(other, id: \.self) { market in
+                  Text(titleLanguage.text(market.name)).tag(Optional(market))
+                }
+              }
             }
           }
           .onChange(of: region) { _ in printedCode = "" }
-          editionField(for: edition, gameID: game.id, gen: gen)
+          editionField(for: edition)
           Group {
             HStack {
               Text(titleLanguage.text(edition.type(for: region, code: actualCode).name))
-              if let package = edition.regionalPresentation(for: region)?.package {
-                Text(titleLanguage.text(package))
-              }
               Spacer()
               Text(actualCode ?? edition.label(for: region)).font(.system(.caption, design: .monospaced))
             }.foregroundStyle(.secondary)
@@ -780,18 +812,10 @@ private struct EntryForm: View {
             .font(.caption).foregroundStyle(.red)
         }
         if !action.isWish {
-          HStack {
-            Text(titleLanguage.text("上架时间"))
-            if hasAddedAt {
-              DatePicker(titleLanguage.text("上架时间"), selection: $addedAt,
-                         displayedComponents: [.date, .hourAndMinute]).labelsHidden()
-                .environment(\.locale, Locale(identifier: titleLanguage.rawValue))
-              Button { hasAddedAt = false } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(titleLanguage.text("清除日期"))
-            } else {
-              Button(titleLanguage.text("选择日期")) { hasAddedAt = true }
-            }
-          }
+          PurchaseDateField(hasDate: $hasAddedAt, date: Binding(
+            get: { Release.calendarDay(addedAt) },
+            set: { addedAt = Release.utcCalendar.startOfDay(for: $0) }
+          ), language: titleLanguage, label: "上架时间", timeZone: Release.utcCalendar.timeZone)
           PurchaseDateField(hasDate: $hasDate, date: $date, language: titleLanguage)
           TextField(titleLanguage.text("购买渠道（选填）"), text: $source)
           TextField(titleLanguage.text("备注（选填）"), text: $note, axis: .vertical).lineLimit(1...3)
@@ -816,19 +840,29 @@ private struct EntryForm: View {
       }
     }
   }
-  private func editionField(for edition: CardEdition, gameID: String, gen: Int) -> some View {
-    let known = edition.physicalEditions.map(\.name)
-    let knownKeys = Set(known.map { PhysicalEdition.key($0) })
-    let other = (library.recordedEditions[gameID]?[gen] ?? []).filter { !knownKeys.contains(PhysicalEdition.key($0)) }.sorted()
-    return HStack {
-      Text(titleLanguage.text("实体版本"))
-      TextField(titleLanguage.text("输入实体版本名称（选填）"), text: $physicalEdition)
-      if !known.isEmpty || !other.isEmpty {
-        Menu(titleLanguage.text("选择版本")) {
-          ForEach(known + other, id: \.self) { name in
-            Button(name) { physicalEdition = name }
-          }
-        }.fixedSize()
+  private func savedPackaging(for region: CardRegion?) -> String? {
+    switch action {
+    case .purchase(let row?): return row.game == gameID && row.gen == gen && (region == nil || row.region == region) ? row.physicalEdition : nil
+    case .wish(let row?), .acquire(let row): return row.game == gameID && row.gen == gen && (region == nil || row.region == region) ? row.physicalEdition : nil
+    default: return nil
+    }
+  }
+  private func packagingNames(_ edition: CardEdition, region: CardRegion?) -> [String] {
+    var names = edition.physicalEditions.filter { package in
+      guard let region else { return true }
+      return package.markets?.contains(region.market) == true
+    }.map(\.name)
+    let regional = region.map { [edition.presentation[$0.rawValue]?.package].compactMap { $0 } }
+      ?? Set(edition.presentation.values.compactMap(\.package)).sorted()
+    for name in regional + [savedPackaging(for: region)].compactMap({ $0 }) where !names.contains(name) { names.append(name) }
+    return names
+  }
+  @ViewBuilder private func editionField(for edition: CardEdition) -> some View {
+    let names = packagingNames(edition, region: region)
+    if !names.isEmpty {
+      Picker(titleLanguage.text("包装版本"), selection: $physicalEdition) {
+        Text(titleLanguage.text("未选择")).tag("")
+        ForEach(names, id: \.self) { name in Text(titleLanguage.text(name)).tag(name) }
       }
     }
   }
@@ -850,6 +884,10 @@ private struct EntryForm: View {
                            currency: currency, region: region, printedCode: actualCode,
                            physicalEdition: PhysicalEdition.trimmed(physicalEdition),
                            addedAt: hasAddedAt ? addedAt : nil,
+                           createdAt: {
+                             if let id = action.existingID, let prior = library.rows.first(where: { $0.id == id }) { return prior.createdAt }
+                             return Date()
+                           }(),
                            acquired: hasDate ? Self.dateFormat.string(from: date) : "", source: source, note: note)
       if case .acquire(let wish) = action {
         try library.acquire(wish, as: row)
